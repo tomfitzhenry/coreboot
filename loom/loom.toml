@@ -21,6 +21,28 @@ board = "HP Elite Dragonfly Chromebook (redrix) / QEMU Q35"
 description = "Generalize PAYLOAD_IS_UEFI for ELF UEFI payloads such as CrabEFI"
 
 # ---------------------------------------------------------------------------
+# PC Engines APU2/APU3 vboot
+# ---------------------------------------------------------------------------
+
+[[branch]]
+name = "feat/apu2-vboot"
+upstream = true
+subsystem = "mb/pcengines/apu2"
+board = "PC Engines APU2 / APU3"
+description = "Enable vboot RW_AB with CMOS NVRAM, UART/S1 recovery, and CBFS fallback"
+
+# ---------------------------------------------------------------------------
+# CWWK CW-ADLN-NAS Twin Lake + vboot
+# ---------------------------------------------------------------------------
+
+[[branch]]
+name = "feat/cwwk-adln-nas-vboot"
+upstream = true
+subsystem = "mb/cwwk/adl"
+board = "CWWK CW-ADLN-NAS (Twin Lake)"
+description = "Add CW-ADLN-NAS Twin Lake variant and vboot RW_AB support"
+
+# ---------------------------------------------------------------------------
 # CI & git-loom manifest (non-upstream)
 # ---------------------------------------------------------------------------
 

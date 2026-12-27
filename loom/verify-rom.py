@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate a built redrix coreboot ROM, config, and FMAP for privacy and layout invariants."""
+"""Validate a built coreboot ROM, config, and FMAP for privacy and layout invariants."""
 
 import argparse
 import re
@@ -7,7 +7,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-EXPECTED_ROM_SIZE = 32 * 1024 * 1024  # 32 MiB
+REDRIX_ROM_SIZE = 32 * 1024 * 1024  # 32 MiB
+APU_ROM_SIZE = 8 * 1024 * 1024  # 8 MiB
+CWWK_ROM_SIZE = 16 * 1024 * 1024  # 16 MiB
+CWWK_RESERVED_IFD_ME_SIZE = 0x600000
+
 EXPECTED_FMAP_OFFSET = 0x1804000
 EXPECTED_RW_SECTION_B_OFFSET = 0x1000000
 MIN_SMMSTORE_SIZE = 0x80000
@@ -31,8 +35,10 @@ REQUIRED_DEVKEY_CONFIGS = (
     "CONFIG_VBOOT_KERNEL_KEY",
 )
 
-FORBIDDEN_ROM_PATTERNS = (
-    ("hardcoded /home/dev/ path", re.compile(rb"/home/dev/")),
+HOME_DEV_PATTERN = ("hardcoded /home/dev path", re.compile(rb"/home/dev"))
+
+REDRIX_FORBIDDEN_ROM_PATTERNS = (
+    HOME_DEV_PATTERN,
     # Upstream redrix devicetree embeds null-terminated MAX98390 VPD key names
     # (dsm_calib_r0_0\0); reject key=value calibration assignments instead.
     ("dsm_calib_ calibration value", re.compile(rb"dsm_calib_[A-Za-z0-9_]+=")),
@@ -95,10 +101,31 @@ def parse_kconfig(config_text):
     return values, unset
 
 
-def check_rom(rom_path, fmd_path):
+def check_forbidden_patterns(data, patterns):
+    for label, rx in patterns:
+        m = rx.search(data)
+        if m:
+            raise RuntimeError(
+                f"Forbidden {label} found in ROM at offset 0x{m.start():x}"
+            )
+
+
+def check_vboot_verify(rom_path):
+    futility_out = run(["futility", "verify", str(rom_path)])
+    for slot in ("VBLOCK_A", "VBLOCK_B"):
+        if slot not in futility_out:
+            raise RuntimeError(f"futility verify missing {slot}")
+    body_ok = len(re.findall(r"Body verification succeeded", futility_out))
+    if body_ok != 2:
+        raise RuntimeError(
+            f"Expected 2 vboot A/B body verifications, got {body_ok}"
+        )
+
+
+def check_redrix_rom(rom_path, fmd_path):
     data = rom_path.read_bytes()
-    if len(data) != EXPECTED_ROM_SIZE:
-        raise RuntimeError(f"ROM size is {len(data)} bytes, expected {EXPECTED_ROM_SIZE}")
+    if len(data) != REDRIX_ROM_SIZE:
+        raise RuntimeError(f"ROM size is {len(data)} bytes, expected {REDRIX_ROM_SIZE}")
 
     if data[EXPECTED_FMAP_OFFSET : EXPECTED_FMAP_OFFSET + 8] != b"__FMAP__":
         raise RuntimeError(f"Missing __FMAP__ signature at 0x{EXPECTED_FMAP_OFFSET:x}")
@@ -144,12 +171,7 @@ def check_rom(rom_path, fmd_path):
                 f"Region '{name}' (0x{off:x}..0x{off + size:x}) is not all 0xff"
             )
 
-    for label, rx in FORBIDDEN_ROM_PATTERNS:
-        m = rx.search(data)
-        if m:
-            raise RuntimeError(
-                f"Forbidden {label} found in ROM at offset 0x{m.start():x}"
-            )
+    check_forbidden_patterns(data, REDRIX_FORBIDDEN_ROM_PATTERNS)
 
     futility_out = run(["futility", "show", str(rom_path)])
     if VBOOT_DEVKEY_ROOT_SHA1 not in futility_out:
@@ -168,7 +190,29 @@ def check_rom(rom_path, fmd_path):
         )
 
 
-def check_config(config_path):
+def check_apu_rom(rom_path):
+    data = rom_path.read_bytes()
+    if len(data) != APU_ROM_SIZE:
+        raise RuntimeError(f"ROM size is {len(data)} bytes, expected {APU_ROM_SIZE}")
+    check_forbidden_patterns(data, (HOME_DEV_PATTERN,))
+    check_vboot_verify(rom_path)
+
+
+def check_cwwk_rom(rom_path):
+    data = rom_path.read_bytes()
+    if len(data) != CWWK_ROM_SIZE:
+        raise RuntimeError(f"ROM size is {len(data)} bytes, expected {CWWK_ROM_SIZE}")
+    # First 0x600000 bytes (SI_DESC + SI_ME) must be unpopulated (0xff) in the
+    # BIOS-region-only image so no IFD/ME binary is ever leaked.
+    if any(b != 0xFF for b in data[:CWWK_RESERVED_IFD_ME_SIZE]):
+        raise RuntimeError(
+            f"Reserved SI_DESC+SI_ME region (0x0..0x{CWWK_RESERVED_IFD_ME_SIZE:x}) is not all 0xff"
+        )
+    check_forbidden_patterns(data, (HOME_DEV_PATTERN,))
+    check_vboot_verify(rom_path)
+
+
+def check_redrix_config(config_path):
     text = config_path.read_text()
     values, _unset = parse_kconfig(text)
 
@@ -211,8 +255,8 @@ def check_config(config_path):
             f"CONFIG_INTEL_GMA_VBT_FILE must be {expected_vbt}, got {values.get('CONFIG_INTEL_GMA_VBT_FILE')!r}"
         )
 
-    if "/home/dev/" in text:
-        raise RuntimeError("Found /home/dev/ path in coreboot.config")
+    if "/home/dev" in text:
+        raise RuntimeError("Found /home/dev path in coreboot.config")
     for line in text.splitlines():
         if re.search(r"(ro_vpd\.bin|redrix-blobs|vpdBin)", line, re.IGNORECASE):
             raise RuntimeError(f"Found local VPD input reference in coreboot.config: {line}")
@@ -220,11 +264,24 @@ def check_config(config_path):
     print("coreboot.config verified")
 
 
+def check_generic_config(config_path):
+    text = config_path.read_text()
+    if "/home/dev" in text:
+        raise RuntimeError(f"Found /home/dev path in {config_path}")
+    print(f"{config_path.name} verified")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "target",
         help="Path to build output directory (containing coreboot.rom, coreboot.config, fmap.fmd) or coreboot.rom",
+    )
+    parser.add_argument(
+        "--board",
+        choices=("redrix", "apu2", "apu3", "cwwk"),
+        default="redrix",
+        help="Target board profile to validate (default: redrix)",
     )
     parser.add_argument("--config", help="Path to coreboot.config")
     parser.add_argument("--fmap", help="Path to fmap.fmd")
@@ -247,12 +304,26 @@ def main():
 
     if not rom_path.exists():
         raise RuntimeError(f"ROM not found: {rom_path}")
-    if not config_path.exists():
-        raise RuntimeError(f"Config not found: {config_path}")
 
-    check_rom(rom_path, fmd_path)
-    check_config(config_path)
-    print(f"ROM verification passed: {rom_path}")
+    if args.board == "redrix":
+        if not config_path.exists():
+            raise RuntimeError(f"Config not found: {config_path}")
+        check_redrix_rom(rom_path, fmd_path)
+        check_redrix_config(config_path)
+    elif args.board in ("apu2", "apu3"):
+        check_apu_rom(rom_path)
+        if config_path.exists():
+            check_generic_config(config_path)
+        elif args.config:
+            raise RuntimeError(f"Config not found: {config_path}")
+    elif args.board == "cwwk":
+        check_cwwk_rom(rom_path)
+        if config_path.exists():
+            check_generic_config(config_path)
+        elif args.config:
+            raise RuntimeError(f"Config not found: {config_path}")
+
+    print(f"ROM verification passed ({args.board}): {rom_path}")
 
 
 if __name__ == "__main__":

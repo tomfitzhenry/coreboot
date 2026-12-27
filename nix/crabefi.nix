@@ -1,119 +1,91 @@
-# CrabEFI package inlined from pending nixpkgs PR until upstreamed.
 {
-  lib,
-  stdenv,
-  fetchFromGitHub,
-  symlinkJoin,
-  removeReferencesTo,
-  rustPackages_1_100 ? null,
-  rustPackages,
-  src ? fetchFromGitHub {
-    owner = "ArthurHeymans";
-    repo = "CrabEFI";
-    rev = "afd21d725d52eba9be312d4f1aea260d98891b3d";
-    hash = "sha256-aNmmnke6TWjN7RFDwNojcSiFXWC1Yo+93dCFxDKqHR4=";
-  },
-  cargoHash ? "sha256-Wh+k6Zg5GEzBold7okFAeyU83oO5zBpXdkgZGHJ7VZ0=",
+  pkgs,
+  crane,
+  crabefi-src,
   withUi ? false,
   extraFeatures ? [ ],
 }:
-
 let
-  selectedRust = if rustPackages_1_100 != null then rustPackages_1_100 else rustPackages;
-  inherit (selectedRust) cargo rustc rustPlatform;
+  inherit (pkgs) lib;
+
+  toolchain = pkgs.rust-bin.fromRustupToolchainFile (crabefi-src + "/rust-toolchain.toml");
+  craneLib = (crane.mkLib pkgs).overrideToolchain toolchain;
+
+  cargoVendorDir = craneLib.vendorMultipleCargoDeps {
+    cargoLockList = [
+      "${crabefi-src}/Cargo.lock"
+      "${toolchain}/lib/rustlib/src/rust/library/Cargo.lock"
+    ];
+  };
 
   features = lib.optional withUi "ui" ++ extraFeatures;
 
   cargoFeatureFlags = lib.optionalString (
     features != [ ]
-  ) " \\\n      --features ${lib.escapeShellArg (lib.concatStringsSep "," features)}";
+  ) " --features ${lib.escapeShellArg (lib.concatStringsSep "," features)}";
 
-  # -Z build-std needs rust-src in the rustc sysroot to compile core/alloc
-  # for bare-metal x86_64-unknown-none.
-  sysroot = symlinkJoin {
-    name = "rustc-with-lib-src";
-    paths = [ rustc.unwrapped ];
-    postBuild = ''
-      mkdir -p $out/lib/rustlib/src/rust
-      ln -s ${rustPlatform.rustLibSrc} $out/lib/rustlib/src/rust/library
+  package = craneLib.buildPackage {
+    pname = "crabefi";
+    version = crabefi-src.shortRev or "unstable";
+    src = crabefi-src;
+    inherit cargoVendorDir;
+    cargoArtifacts = null;
+
+    CARGO_BUILD_TARGET = "x86_64-unknown-none";
+    RUST_SRC_PATH = "${toolchain}/lib/rustlib/src/rust/library";
+    cargoExtraArgs =
+      "-p crabefi-coreboot --locked"
+      + " -Z build-std=core,compiler_builtins,alloc"
+      + " -Z build-std-features=compiler-builtins-mem"
+      + cargoFeatureFlags;
+
+    doCheck = false;
+    dontStrip = true;
+    strictDeps = true;
+
+    postPatch = ''
+      # Upstream ships a dangling convenience symlink.
+      find . -maxdepth 1 -type l -name crabefi.org -delete
+    '';
+
+    installPhase = ''
+      runHook preInstall
+      install -Dm644 target/x86_64-unknown-none/release/crabefi \
+        $out/lib/crabefi/crabefi.elf
+      runHook postInstall
+    '';
+
+    passthru.payload = "${package}/lib/crabefi/crabefi.elf";
+  };
+
+  # The payload is built for x86_64-unknown-none, so its tests cannot run on
+  # the build host. Run the host-target unit tests in a separate derivation.
+  tests = craneLib.mkCargoDerivation {
+    pname = "crabefi-tests";
+    version = crabefi-src.shortRev or "unstable";
+    src = crabefi-src;
+    inherit cargoVendorDir;
+    cargoArtifacts = null;
+
+    RUST_SRC_PATH = "${toolchain}/lib/rustlib/src/rust/library";
+    doInstallCargoArtifacts = false;
+
+    postPatch = ''
+      # Upstream ships a dangling convenience symlink.
+      find . -maxdepth 1 -type l -name crabefi.org -delete
+    '';
+
+    buildPhaseCargoCommand = ''
+      set -o pipefail
+      cargo test --locked -p crabefi-coreboot --lib acpi::devices 2>&1 | tee acpi.log
+      grep -q 'pci_intel_lpss_i2c1_resolves_goog0005 ... ok' acpi.log
+      cargo test --locked -p crabefi-core --features tpm --lib tcg2 2>&1 | tee tcg2.log
+      grep -q 'hardware_log_selection_accepts_subset_of_active_tpm_banks ... ok' tcg2.log
+      cargo test --locked -p crabefi-hw --lib intel_lpss 2>&1 | tee lpss.log
+      grep -q 'attach_i2c_succeeds_when_lpss_reset_is_released ... ok' lpss.log
     '';
   };
-  rustcWithLibSrc = rustc.override { inherit sysroot; };
 in
-stdenv.mkDerivation (finalAttrs: {
-  pname = "crabefi";
-  version = "0-unstable-2026-12-18";
-
-  strictDeps = true;
-
-  inherit src;
-
-  cargoDeps = symlinkJoin {
-    name = "${finalAttrs.pname}-${finalAttrs.version}-vendor";
-    paths = [
-      (rustPlatform.fetchCargoVendor {
-        inherit (finalAttrs) pname version src;
-        hash = cargoHash;
-      })
-    ];
-    postBuild = ''
-      cp -rsn ${rustPlatform.rustVendorSrc}/* $out/source-registry-0/
-    '';
-  };
-
-  nativeBuildInputs = [
-    cargo
-    rustcWithLibSrc
-    rustc.llvmPackages.lld
-    rustPlatform.cargoSetupHook
-    removeReferencesTo
-  ];
-
-  # -Z build-std requires nightly (or RUSTC_BOOTSTRAP=1 on stable rustc).
-  env.RUSTC_BOOTSTRAP = 1;
-
-  dontStrip = true;
-  dontPatchELF = true;
-  disallowedReferences = [ sysroot ];
-
-  buildPhase = ''
-    runHook preBuild
-
-    cargo build \
-      --package crabefi-coreboot \
-      --release \
-      --offline \
-      --frozen \
-      --target x86_64-unknown-none \
-      -Z build-std=core,compiler_builtins,alloc \
-      -Z build-std-features=compiler-builtins-mem${cargoFeatureFlags}
-
-    runHook postBuild
-  '';
-
-  installPhase = ''
-    runHook preInstall
-
-    install -Dm644 target/x86_64-unknown-none/release/crabefi $out/share/crabefi/crabefi.elf
-
-    runHook postInstall
-  '';
-
-  preFixup = ''
-    remove-references-to -t ${sysroot} $out/share/crabefi/crabefi.elf
-  '';
-
-  passthru = {
-    payload = "${finalAttrs.finalPackage}/share/crabefi/crabefi.elf";
-  };
-
-  meta = {
-    description = "Minimal UEFI implementation in Rust as a coreboot payload";
-    homepage = "https://github.com/ArthurHeymans/CrabEFI";
-    license = with lib.licenses; [
-      asl20
-      mit
-    ];
-    platforms = [ "x86_64-linux" ];
-  };
-})
+{
+  inherit package tests;
+}

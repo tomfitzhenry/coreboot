@@ -89,6 +89,9 @@ lib.makeOverridable (
         )}
         patchShebangs util/xcompile/xcompile
         patchShebangs util/genbuild_h/genbuild_h.sh
+        if [ -f util/chromeos/gen_test_hwid.sh ]; then
+          patchShebangs util/chromeos/gen_test_hwid.sh
+        fi
       '';
 
       configurePhase = ''

@@ -1,10 +1,18 @@
 {
-  description = "Coreboot 26.12 + CrabEFI UEFI firmware for HP Elite Dragonfly Chromebook (redrix) and QEMU Q35";
+  description = "Coreboot 26.12 + CrabEFI UEFI firmware for redrix, APU2/APU3, CWWK ADLN-NAS, and QEMU Q35";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+    crane.url = "github:ipetkov/crane";
+    coreboot-blobs = {
+      url = "github:coreboot/blobs/c236894e3c1de8501f007a9bf61255684c89cd30";
+      flake = false;
+    };
     # LPSS I2C touchpad + TPM2 measured boot fixes; switch to ArthurHeymans/CrabEFI once merged.
-    # Overriding src without cargoDeps requires Cargo.lock to match nix/crabefi.nix.
     crabefi-src = {
       url = "github:tomfitzhenry/CrabEFI/feat/intel-lpss-i2c";
       flake = false;
@@ -19,6 +27,9 @@
     {
       self,
       nixpkgs,
+      rust-overlay,
+      crane,
+      coreboot-blobs,
       crabefi-src,
       git-loom-src,
     }:
@@ -26,7 +37,8 @@
       system = "x86_64-linux";
       pkgs = import nixpkgs {
         inherit system;
-        # Allow only redistributable Intel firmware blobs required by Alder Lake-P.
+        overlays = [ (import rust-overlay) ];
+        # Allow only redistributable Intel firmware blobs required by Alder Lake / Twin Lake.
         config.allowUnfreePredicate =
           pkg:
           builtins.elem (pkg.pname or "") [
@@ -37,9 +49,23 @@
       inherit (pkgs) lib;
 
       buildCoreboot = pkgs.callPackage ./nix/build-coreboot.nix { };
-      crabefiBase = pkgs.callPackage ./nix/crabefi.nix {
-        src = crabefi-src;
-      };
+      mkCrabefi =
+        {
+          withUi ? false,
+          extraFeatures ? [ ],
+        }:
+        import ./nix/crabefi.nix {
+          inherit
+            pkgs
+            crane
+            crabefi-src
+            withUi
+            extraFeatures
+            ;
+        };
+      crabefiHeadless = mkCrabefi { };
+      crabefiUi = mkCrabefi { withUi = true; };
+
       intelFsp = pkgs.callPackage ./nix/intel-fsp.nix { };
       microcodeIntelRaw =
         if pkgs.microcode-intel ? raw then
@@ -70,8 +96,7 @@
         doCheck = false;
       };
 
-      crabefiWithLpss =
-        withUi: if withUi then crabefiBase.override { withUi = true; } else crabefiBase;
+      crabefiWithLpss = withUi: if withUi then crabefiUi.package else crabefiHeadless.package;
 
       # Shared CrabEFI + CFR config exercised on both redrix and QEMU Q35.
       commonUefiConfig = withUi: {
@@ -79,6 +104,18 @@
         PAYLOAD_IS_UEFI = true;
         PAYLOAD_FILE = (crabefiWithLpss withUi).payload;
         DRIVERS_OPTION_CFR = true;
+      };
+
+      # Headless CrabEFI ELF payload config for APU2, APU3, and CWWK ADLN-NAS.
+      headlessCrabefiConfig = {
+        PAYLOAD_NONE = false;
+        PAYLOAD_SEABIOS = false;
+        PXE = false;
+        BUILD_IPXE = false;
+        MEMTEST_SECONDARY_PAYLOAD = false;
+        PAYLOAD_ELF = true;
+        PAYLOAD_FILE = crabefiHeadless.package.payload;
+        COMPRESSED_PAYLOAD_LZMA = true;
       };
 
       mkRedrix = lib.makeOverridable (
@@ -153,6 +190,81 @@
         }).overrideAttrs (old: {
           buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.openssl ];
           makeFlags = (old.makeFlags or [ ]) ++ [
+            "UPDATED_SUBMODULES=1"
+            "FUTILITY=${pkgs.vboot_reference}/bin/futility"
+          ];
+        })
+      );
+
+      mkApuVboot =
+        {
+          name,
+          defconfig,
+          extraConfig ? { },
+        }:
+        (buildCoreboot {
+          src = self;
+          inherit defconfig;
+          pname = "coreboot-${name}-vboot";
+          patches = [ ];
+          files = {
+            "3rdparty/blobs" = coreboot-blobs;
+          };
+          config =
+            headlessCrabefiConfig
+            // {
+              USE_BLOBS = true;
+              VBOOT = true;
+              VBOOT_SLOTS_RW_AB = true;
+            }
+            // extraConfig;
+          postInstall = ''
+            cp .config "$out/coreboot.config"
+            cp build/fmap.fmd "$out/fmap.fmd"
+          '';
+        }).overrideAttrs (old: {
+          buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.openssl ];
+          makeFlags = (old.makeFlags or [ ]) ++ [
+            "UPDATED_SUBMODULES=1"
+            "FUTILITY=${pkgs.vboot_reference}/bin/futility"
+          ];
+        });
+
+      mkCwwkAdlnNasVboot = lib.makeOverridable (
+        {
+          extraConfig ? { },
+        }:
+        (buildCoreboot {
+          src = self;
+          defconfig = null;
+          defconfigFile = null;
+          pname = "coreboot-cwwk-adln-nas-vboot";
+          patches = [ ];
+          files = {
+            "3rdparty/blobs" = coreboot-blobs;
+            "3rdparty/fsp" = intelFsp;
+            "3rdparty/intel-microcode" = microcodeIntelRaw;
+          };
+          config =
+            headlessCrabefiConfig
+            // {
+              VENDOR_CWWK = true;
+              BOARD_CWWK_CW_ADLN_NAS_TWINLAKE = true;
+              CPU_MICROCODE_CBFS_DEFAULT_BINS = true;
+              SMMSTORE = true;
+              USE_BLOBS = true;
+              VBOOT = true;
+              VBOOT_SLOTS_RW_AB = true;
+            }
+            // extraConfig;
+          postInstall = ''
+            cp .config "$out/coreboot.config"
+            cp build/fmap.fmd "$out/fmap.fmd"
+          '';
+        }).overrideAttrs (old: {
+          buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.openssl ];
+          makeFlags = (old.makeFlags or [ ]) ++ [
+            "UPDATED_SUBMODULES=1"
             "FUTILITY=${pkgs.vboot_reference}/bin/futility"
           ];
         })
@@ -181,7 +293,52 @@
       );
 
       redrix = mkRedrix { };
+      apu2-vboot = mkApuVboot {
+        name = "pcengines-apu2";
+        defconfig = "pcengines_apu2";
+      };
+      apu3-vboot = mkApuVboot {
+        name = "pcengines-apu3";
+        defconfig = "pcengines_apu3";
+      };
+      cwwk-adln-nas-vboot = mkCwwkAdlnNasVboot { };
       qemuQ35 = mkQemuQ35 { };
+
+      release = pkgs.runCommand "coreboot-crabefi-release-${self.shortRev or self.dirtyShortRev or "unknown"}" { } ''
+        mkdir -p "$out"
+        install -m644 ${apu2-vboot}/coreboot.rom "$out/coreboot-pcengines-apu2-vboot.rom"
+        install -m644 ${apu2-vboot}/coreboot.config "$out/coreboot-pcengines-apu2-vboot.config"
+        install -m644 ${apu2-vboot}/fmap.fmd "$out/coreboot-pcengines-apu2-vboot.fmap.fmd"
+
+        install -m644 ${apu3-vboot}/coreboot.rom "$out/coreboot-pcengines-apu3-vboot.rom"
+        install -m644 ${apu3-vboot}/coreboot.config "$out/coreboot-pcengines-apu3-vboot.config"
+        install -m644 ${apu3-vboot}/fmap.fmd "$out/coreboot-pcengines-apu3-vboot.fmap.fmd"
+
+        install -m644 ${cwwk-adln-nas-vboot}/coreboot.rom "$out/coreboot-cwwk-adln-nas-vboot.rom"
+        install -m644 ${cwwk-adln-nas-vboot}/coreboot.config "$out/coreboot-cwwk-adln-nas-vboot.config"
+        install -m644 ${cwwk-adln-nas-vboot}/fmap.fmd "$out/coreboot-cwwk-adln-nas-vboot.fmap.fmd"
+
+        install -m644 ${redrix}/coreboot.rom "$out/coreboot-google-redrix-vboot.rom"
+        install -m644 ${redrix}/coreboot.config "$out/coreboot-google-redrix-vboot.config"
+        install -m644 ${redrix}/fmap.fmd "$out/coreboot-google-redrix-vboot.fmap.fmd"
+
+        (cd "$out" && sha256sum *.rom *.config *.fmap.fmd > SHA256SUMS)
+      '';
+
+      mkVerifyCheck =
+        board: romPkg:
+        pkgs.runCommand "${board}-verify"
+          {
+            nativeBuildInputs = [
+              pkgs.cbfstool
+              pkgs.python3
+              pkgs.vboot_reference
+            ];
+          }
+          ''
+            python3 ${./loom/verify-rom.py} --board ${board} ${romPkg}
+            touch "$out"
+          '';
     in
     {
       lib.${system} = {
@@ -189,8 +346,16 @@
       };
 
       packages.${system} = {
-        inherit redrix;
+        inherit
+          redrix
+          apu2-vboot
+          apu3-vboot
+          cwwk-adln-nas-vboot
+          release
+          ;
         qemu-q35 = qemuQ35;
+        crabefi = crabefiHeadless.package;
+        crabefi-tests = crabefiHeadless.tests;
         default = redrix;
       };
 
@@ -209,19 +374,12 @@
           bios = qemuQ35;
         };
 
-        redrix-verify =
-          pkgs.runCommand "redrix-verify"
-            {
-              nativeBuildInputs = [
-                pkgs.cbfstool
-                pkgs.python3
-                pkgs.vboot_reference
-              ];
-            }
-            ''
-              python3 ${./loom/verify-rom.py} ${redrix}
-              touch "$out"
-            '';
+        crabefi-tests = crabefiHeadless.tests;
+
+        redrix-verify = mkVerifyCheck "redrix" redrix;
+        apu2-verify = mkVerifyCheck "apu2" apu2-vboot;
+        apu3-verify = mkVerifyCheck "apu3" apu3-vboot;
+        cwwk-verify = mkVerifyCheck "cwwk" cwwk-adln-nas-vboot;
 
         loom-tests =
           pkgs.runCommand "loom-tests"
