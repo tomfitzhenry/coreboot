@@ -87,6 +87,7 @@ install the workflows into `.github/workflows/` on `local-ci-workflows` and
 push from a laptop with `workflows` scope:
 
 ```bash
+git push origin tag 26.12
 git push --force origin local-ci-workflows:local-ci
 gh repo edit tomfitzhenry/coreboot --default-branch lab/integration
 ```
