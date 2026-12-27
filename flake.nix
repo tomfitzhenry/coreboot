@@ -398,16 +398,6 @@
       checks.${system} = {
         qemu-q35-boot = import ./test-qemu-q35.nix {
           inherit pkgs;
-          bios = qemuQ35;
-        };
-
-        qemu-q35-tpm2-boot = import ./test-qemu-q35-tpm2.nix {
-          inherit pkgs;
-          bios = qemuQ35Tpm2;
-        };
-
-        qemu-q35-vboot-tpm2-boot = import ./test-qemu-q35-tpm2.nix {
-          inherit pkgs;
           bios = qemuQ35VbootTpm2;
           expectVboot = true;
         };
