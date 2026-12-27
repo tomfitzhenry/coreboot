@@ -16,3 +16,16 @@ nix build .#release    # all board ROMs + SHA256SUMS
 nix build .#redrix     # single target
 nix flake check
 ```
+
+## Flashing vboot
+
+Back up stock SPI flash first (`flashrom -p <prog> -r backup.rom`).
+
+- **Initial flash:**
+  - APU2/APU3: `flashrom -p internal -w coreboot.rom`
+  - CWWK (BIOS region only): `flashrom -p <prog> --ifd -i bios -w coreboot.rom`
+  - `redrix` (preserves factory `RO_VPD`): `flashrom -p raiden_debug_spi:target=AP --fmap -i RW_SECTION_A -i RW_SECTION_B -i RO_SECTION -w coreboot.rom`
+- **A/B update** (write the inactive slot):
+  `flashrom -p <prog> --fmap -i RW_SECTION_B -w coreboot.rom` (or `RW_SECTION_A`)
+- **Switch A/B slot:**
+  `crossystem mainfw_act` (check active slot), then `crossystem fw_try_next=B fw_try_count=1` (or `A`) and reboot.
