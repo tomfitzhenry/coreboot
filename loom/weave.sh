@@ -344,6 +344,15 @@ def verify_branch_hygiene(repo, cfg):
     print(f"Verified hygiene of {len(ordered)} branches on base '{base}'.")
 
 
+def checked_out_branches(repo):
+    out = run(["git", "worktree", "list", "--porcelain"], cwd=repo)
+    branches = set()
+    for line in out.splitlines():
+        if line.startswith("branch refs/heads/"):
+            branches.add(line[len("branch refs/heads/"):])
+    return branches
+
+
 def weave_in_worktree(repo, cfg, target_branch=None, extra_branches=None):
     base = cfg["base"]
     leaves = leaf_branches(cfg["branches"])
@@ -353,6 +362,7 @@ def weave_in_worktree(repo, cfg, target_branch=None, extra_branches=None):
         assert_branch_allowed(eb)
     run(["git", "config", "loom.changeId", "false"], cwd=repo)
     run(["git", "branch", "-f", "_loom_base", base], cwd=repo)
+    active = checked_out_branches(repo)
 
     tmp_dir = tempfile.mkdtemp(prefix="git-loom-weave-")
     tmp_branch = f"_loom_tmp_{os.getpid()}"
@@ -363,10 +373,24 @@ def weave_in_worktree(repo, cfg, target_branch=None, extra_branches=None):
         for b in leaves:
             name = b["name"]
             print(f"  weaving {name} ...")
-            run(["git-loom", "merge", name], cwd=tmp_dir, capture=True)
+            if name in active:
+                run(
+                    ["git", "merge", "--no-ff", "-m", f"Merge branch '{name}' into {tmp_branch}", f"refs/heads/{name}"],
+                    cwd=tmp_dir,
+                    capture=True,
+                )
+            else:
+                run(["git-loom", "merge", name], cwd=tmp_dir, capture=True)
         for eb in extra_branches or []:
             print(f"  weaving extra branch {eb} ...")
-            run(["git-loom", "merge", eb], cwd=tmp_dir, capture=True)
+            if eb in active:
+                run(
+                    ["git", "merge", "--no-ff", "-m", f"Merge branch '{eb}' into {tmp_branch}", f"refs/heads/{eb}"],
+                    cwd=tmp_dir,
+                    capture=True,
+                )
+            else:
+                run(["git-loom", "merge", eb], cwd=tmp_dir, capture=True)
 
         status_out = run(["git-loom", "status", "--all"], cwd=tmp_dir)
         woven_sha = run(["git", "rev-parse", "HEAD"], cwd=tmp_dir)
