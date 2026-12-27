@@ -1,0 +1,63 @@
+{
+  "nodes": {
+    "crabefi-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798355085,
+        "narHash": "sha256-FuZsOJli8bSKYzL/Q7aCQxWDhzw44MkyECEpwF/Ldmc=",
+        "owner": "tomfitzhenry",
+        "repo": "CrabEFI",
+        "rev": "adaa5659634428d663a1fc19f8f3f6de167c95b5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "tomfitzhenry",
+        "ref": "feat/intel-lpss-i2c",
+        "repo": "CrabEFI",
+        "type": "github"
+      }
+    },
+    "git-loom-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1794769547,
+        "narHash": "sha256-+WJPksWVIpT9AdPLkUwiksxICj+1Ef5USMg91/xJzKg=",
+        "owner": "narnaud",
+        "repo": "git-loom",
+        "rev": "de8477d69a87c6b09dd0fbbb8e757bee72bec02f",
+        "type": "github"
+      },
+      "original": {
+        "owner": "narnaud",
+        "ref": "v1.1.0",
+        "repo": "git-loom",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1798271609,
+        "narHash": "sha256-RyqXT19cGiIB62mtaHsO+FqelbvC+LbF0q211xQyCxY=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "08188e72276848880a783b2a36619fe3766f3173",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "crabefi-src": "crabefi-src",
+        "git-loom-src": "git-loom-src",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

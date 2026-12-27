@@ -1,0 +1,56 @@
+name: Release redrix firmware
+
+on:
+  push:
+    tags:
+      - "redrix-*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: build-verify-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v22
+
+      - name: Nix cache
+        uses: Mic92/hestia@v3
+
+      - name: Build redrix and run flake checks
+        run: |
+          nix build .#redrix -L
+          nix flake check -L
+
+      - name: Verify ROM privacy, FMAP, and devkey signatures
+        run: |
+          nix develop path:./loom#default --command ./loom/verify-rom.py result
+
+      - name: Stage allowlisted release assets
+        run: |
+          mkdir -p out
+          cp result/coreboot.rom result/coreboot.config result/fmap.fmd out/
+          (cd out && sha256sum coreboot.rom coreboot.config fmap.fmd > SHA256SUMS)
+          # Enforce strict 4-file release allowlist.
+          ACTUAL="$(ls -1 out | LC_ALL=C sort | tr '\n' ' ')"
+          EXPECTED="SHA256SUMS coreboot.config coreboot.rom fmap.fmd "
+          if [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "error: unexpected release assets: $ACTUAL" >&2
+            exit 1
+          fi
+
+      - name: Publish GitHub Release
+        if: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'redrix-') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" out/* --generate-notes

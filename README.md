@@ -1,196 +1,97 @@
-coreboot README
-===============
+# `tomfitzhenry/coreboot`
 
-coreboot is a Free Software project aimed at replacing the proprietary
-firmware (BIOS/UEFI) found in most computers. coreboot performs the
-required hardware initialization to configure the system, then passes
-control to a different executable, referred to in coreboot as the
-payload. Most often, the primary function of the payload is to boot the
-operating system (OS).
+Upstream coreboot (`26.12`) + [CrabEFI](https://github.com/ArthurHeymans/CrabEFI)
+UEFI firmware for the HP Elite Dragonfly Chromebook (`redrix`) and a parallel
+QEMU Q35 target verified with a NixOS VM test.
 
-With the separation of hardware initialization and later boot logic,
-coreboot is perfect for a wide variety of situations. It can be used
-for specialized applications that run directly in the firmware, running
-operating systems from flash, loading custom bootloaders, or
-implementing firmware standards, like PC BIOS services or UEFI. This
-flexibility allows coreboot systems to include only the features
-necessary in the target application, reducing the amount of code and
-flash space required.
+## Branch Model
 
+This repository uses [`git-loom`](https://github.com/narnaud/git-loom) to keep
+upstreamable coreboot patches separate from Nix build and CI files (see
+[`loom/README.md`](loom/README.md)):
 
-Source code
------------
+- `feat/*`, `fix/*`: pure, linear coreboot branches on top of `26.12` with
+  `Signed-off-by:` and Gerrit `Change-Id:` trailers.
+- `local-ci`: Nix flake (`flake.nix`), inlined nixpkgs derivations under `nix/`
+  (temporary while targeting upstream `NixOS/nixpkgs/nixos-unstable` pending
+  upstream nixpkgs PRs), `redrix-vboot.fmd`, `test-qemu-q35.nix`, `loom/`, and
+  `README.md` (touches zero coreboot source files).
+- `lab/integration` (default branch): first-parent `--no-ff` weave of all
+  branches in `loom/loom.toml`.
 
-All source code for coreboot is stored in git. It is downloaded with
-the command:
+Legacy board branches and tags (`apu2-*`, `cwwk-*`, `cyan-*`, `tom`, `master`,
+`main`) are preserved untouched and denylisted from `loom/weave.sh` and CI.
 
-`git clone https://review.coreboot.org/coreboot.git`.
+## Building and Verification
 
-Code reviews are done in [the project's Gerrit
-instance](https://review.coreboot.org/).
+```bash
+nix build .#redrix
+nix build .#qemu-q35
+nix flake check -L
+```
 
-The coreboot project also maintains a
-[mirror](https://github.com/coreboot/coreboot) of the project on github.
-This is read-only, as coreboot does not accept github pull requests,
-but allows browsing and downloading the coreboot source.
+`nix flake check` runs the QEMU Q35 NixOS VM boot test (`qemu-q35-boot`),
+ROM layout/privacy/devkey validation (`redrix-verify`), and hermetic `git-loom`
+tests (`loom-tests`).
 
-Payloads
---------
+## Flashing `redrix` (`redrix-vboot.fmd`)
 
-After the basic initialization of the hardware has been performed, any
-desired "payload" can be started by coreboot.
+Default builds are VPD-free, IFD/ME-free, use upstream coreboot `data.vbt`, and
+are signed with public `vboot_reference` devkeys (`tests/devkeys/`). `SI_DESC`,
+`SI_ME`, `RO_VPD`, and `SMMSTORE` are all `0xff` in published ROMs. No `ecrw`
+blob is bundled (`CONFIG_GBB_FLAG_DISABLE_EC_SOFTWARE_SYNC=y` keeps the stock
+EC firmware untouched).
 
-See <https://doc.coreboot.org/payloads.html> for a list of some of
-coreboot's supported payloads.
+### Initial Flash (Preserving Factory `SI_DESC`, `SI_ME`, and `RO_VPD`)
 
+Always keep a full stock SPI backup off-repo before flashing.
 
-Supported Hardware
-------------------
+Option A: flash via `--fmap` excluding `RO_VPD` (keeps factory `SI_DESC`,
+`SI_ME`, and `RO_VPD` on flash untouched):
 
-The coreboot project supports a wide range of architectures, chipsets,
-devices, and mainboards. While not all of these are documented, you can
-find some information in the [Architecture-specific
-documentation](https://doc.coreboot.org/arch/index.html) or the
-[SOC-specific documentation](https://doc.coreboot.org/soc/index.html).
+```bash
+sudo flashrom -p raiden_debug_spi:target=AP \
+  --fmap -i RW_SECTION_A -i RW_SECTION_B -i RO_SECTION \
+  -w result/coreboot.rom
+```
 
-For details about the specific mainboard devices that coreboot supports,
-please consult the [Mainboard-specific
-documentation](https://doc.coreboot.org/mainboard/index.html) or the
-[Board Status](https://coreboot.org/status/board-status.html) pages.
+Option B: splice your local 16 KiB factory `RO_VPD` (serial number and speaker
+calibration) into a local build via `vpdBin` and write the IFD `bios` region:
 
+```bash
+nix develop -c cbfstool stock-redrix.rom read -r RO_VPD -f /tmp/ro_vpd.bin
+nix build --impure --expr '(builtins.getFlake (toString ./.)).lib.x86_64-linux.mkRedrix { vpdBin = /tmp/ro_vpd.bin; }'
+sudo flashrom -p raiden_debug_spi:target=AP --ifd -i bios -w result/coreboot.rom
+```
 
-Releases
---------
+Never commit `ro_vpd.bin`, stock ROM dumps, or private signing keys to git.
 
-Releases are currently done by coreboot every quarter. The
-release archives contain the entire coreboot codebase from the time of
-the release, along with any external submodules. The submodules
-containing binaries are separated from the general release archives. All
-of the packages required to build the coreboot toolchains are also kept
-at coreboot.org in case the websites change, or those specific packages
-become unavailable in the future.
+### Subsequent A/B Updates
 
-All releases are available on the [coreboot
-download](https://coreboot.org/downloads.html) page.
+Update a single vboot RW slot while preserving `RW_MISC`, `RW_MRC_CACHE`,
+`SMMSTORE` (UEFI variables and CFR settings), `RO_VPD`, `SI_DESC`, and `SI_ME`:
 
-Please note that the coreboot releases are best considered as snapshots
-of the codebase, and do not currently guarantee any sort of extra
-stability.
+```bash
+sudo flashrom -p raiden_debug_spi:target=AP --fmap -i RW_SECTION_A -w result/coreboot.rom
+# or
+sudo flashrom -p raiden_debug_spi:target=AP --fmap -i RW_SECTION_B -w result/coreboot.rom
+```
 
-Build Requirements and building coreboot
-----------------------------------------
+## Redistributability & Signing
 
-The coreboot build, associated utilities and payloads require many
-additional tools and packages to build. The actual coreboot binary is
-typically built using a coreboot-controlled toolchain to provide
-reproducibility across various platforms. It is also possible, though
-not recommended, to make it directly with your system toolchain.
-Operating systems and distributions come with an unknown variety of
-system tools and utilities installed. Because of this, it isn't
-reasonable to list all the required packages to do a build, but the
-documentation lists the requirements for a few different Linux
-distributions.
+- Only `intel-fsp` and `microcode-intel` (both `unfreeRedistributableFirmware`)
+  are enabled in `allowUnfreePredicate`.
+- Default images are signed with public vboot devkeys; verified boot integrity
+  for personal hardware requires enrolling your own keys out-of-band.
+- Future boards that require non-redistributable binary blobs will remain
+  excluded from public tagged releases (`redrix-*`).
 
-To see the list of tools and libraries, along with a list of
-instructions to get started building coreboot, go to the [Starting from
-scratch](https://doc.coreboot.org/tutorial/part1.html) tutorial page.
+## Sending Feature Branches to Coreboot Gerrit
 
-That same page goes through how to use QEMU to boot the build and see
-the output.
+Every `upstream = true` branch in `loom/loom.toml` is a clean linear series on
+top of `26.12`:
 
-
-Website and Mailing List
-------------------------
-
-Further details on the project, as well as links to documentation and
-more can be found on the coreboot website:
-
-  <https://www.coreboot.org>
-
-You can contact us directly on the coreboot mailing list:
-
-  <https://doc.coreboot.org/community/forums.html>
-
-
-
-Copyrights and Licenses
----------------------
-
-
-### Uncopyrightable files
-
-There are many files in the coreboot tree that we feel are not
-copyrightable due to a lack of creative content.
-
-"In order to qualify for copyright protection in the United States, a
-work must satisfy the originality requirement, which has two parts. The
-work must have “at least a modicum” of creativity, and it must be the
-independent creation of its author."
-
-  <https://guides.lib.umich.edu/copyrightbasics/copyrightability>
-
-Similar terms apply to other locations.
-
-These uncopyrightable files include:
-
-- Empty files or files with only a comment explaining their existence.
-  These may be required to exist as part of the build process but are
-  not needed for the particular project.
-- Configuration files either in binary or text form. Examples would be
-  files such as .vbt files describing graphics configuration, .apcb
-  files containing configuration parameters for AMD firmware binaries,
-  and spd files as binary .spd or text \*spd\*.hex representing memory
-  chip configuration.
-- Machine-generated files containing version numbers, dates, hash
-  values or other "non-creative" content.
-
-As non-creative content, these files are in the public domain by
-default.  As such, the coreboot project excludes them from the project's
-general license even though they may be included in a final binary.
-
-If there are questions or concerns about this policy, please get in
-touch with the coreboot project via the mailing list.
-
-
-### Copyrights
-
-The copyright on coreboot is owned by quite a large number of individual
-developers and companies. A list of companies and individuals with known
-copyright claims is present at the top level of the coreboot source tree
-in the 'AUTHORS' file. Please check the git history of each of the
-source files for details.
-
-
-### Licenses
-
-Because of the way coreboot began, using a significant amount of source
-code from the Linux kernel, it's licensed the same way as the Linux
-Kernel, with GNU General Public License (GPL) Version 2. Individual
-files are licensed under various licenses, though all are compatible
-with GPLv2. The resulting coreboot image is licensed under the GPL,
-version 2. All source files should have an SPDX license identifier at
-the top for clarification.
-
-Files under coreboot/Documentation/ are licensed under CC-BY 4.0 terms.
-As an exception, files under Documentation/ with a history older than
-2017-05-24 might be under different licenses.
-
-Files in the coreboot/src/commonlib/bsd directory are all licensed with
-the BSD-3-clause license.  Many are also dual-licensed GPL-2.0-only or
-GPL-2.0-or-later.  These files are intended to be shared with libpayload
-or other BSD licensed projects.
-
-The libpayload project contained in coreboot/payloads/libpayload may be
-licensed as BSD or GPL, depending on the code pulled in during the build
-process. All GPL source code should be excluded unless the Kconfig
-option to include it is set.
-
-
-The Software Freedom Conservancy
---------------------------------
-
-Since 2017, coreboot has been a member of [The Software Freedom
-Conservancy](https://sfconservancy.org/), a nonprofit organization
-devoted to ethical technology and driving initiatives to make technology
-more inclusive. The conservancy acts as coreboot's fiscal sponsor and
-legal advisor.
+```bash
+git checkout feat/cfr-uefi-payload
+git push https://review.coreboot.org/coreboot HEAD:refs/for/main
+```

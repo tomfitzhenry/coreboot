@@ -1,0 +1,32 @@
+# Declarative manifest for git-loom coreboot branch integration.
+#
+# Active feature branches woven into lab/integration are listed in weave order.
+# Upstreamable branches (upstream = true) must have linear history with
+# Signed-off-by and Change-Id trailers and must not touch CI, Nix, loom, or
+# release files.
+
+base = "26.12"
+integration_branch = "lab/integration"
+upstream_url = "https://review.coreboot.org/coreboot"
+
+# ---------------------------------------------------------------------------
+# UEFI payload & CFR integration (redrix / QEMU Q35)
+# ---------------------------------------------------------------------------
+
+[[branch]]
+name = "feat/cfr-uefi-payload"
+upstream = true
+subsystem = "Kconfig: payload/uefi"
+board = "HP Elite Dragonfly Chromebook (redrix) / QEMU Q35"
+description = "Generalize PAYLOAD_IS_UEFI for ELF UEFI payloads such as CrabEFI"
+
+# ---------------------------------------------------------------------------
+# CI & git-loom manifest (non-upstream)
+# ---------------------------------------------------------------------------
+
+[[branch]]
+name = "local-ci"
+upstream = false
+subsystem = "local: ci"
+board = "all"
+description = "Declarative git-loom manifest, Nix build/test flake, redrix FMAP, and GitHub Actions workflows"
