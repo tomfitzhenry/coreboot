@@ -31,6 +31,7 @@ FORBIDDEN_UPSTREAM_PATHS: tuple[str, ...] = (
     "redrix-vboot.fmd",
     "redrix.fmd",
     "test-qemu-q35.nix",
+    "test-qemu-q35-tpm2.nix",
     "README.md",
     "NORTHSTAR.md",
     "PLAN.md",

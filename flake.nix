@@ -17,6 +17,11 @@
       url = "github:tomfitzhenry/CrabEFI/feat/intel-lpss-i2c";
       flake = false;
     };
+    # Unmodified upstream CrabEFI (includes commit 58adaa42 tightening hardware_log_selection).
+    crabefi-upstream-src = {
+      url = "github:ArthurHeymans/CrabEFI/afd21d725d52eba9be312d4f1aea260d98891b3d";
+      flake = false;
+    };
   };
 
   outputs =
@@ -27,6 +32,7 @@
       crane,
       coreboot-blobs,
       crabefi-src,
+      crabefi-upstream-src,
     }:
     let
       system = "x86_64-linux";
@@ -46,6 +52,7 @@
       buildCoreboot = pkgs.callPackage ./nix/build-coreboot.nix { };
       mkCrabefi =
         {
+          src ? crabefi-src,
           withUi ? false,
           extraFeatures ? [ ],
         }:
@@ -53,13 +60,14 @@
           inherit
             pkgs
             crane
-            crabefi-src
             withUi
             extraFeatures
             ;
+          crabefi-src = src;
         };
       crabefiHeadless = mkCrabefi { };
       crabefiUi = mkCrabefi { withUi = true; };
+      crabefiUpstream = mkCrabefi { src = crabefi-upstream-src; };
 
       intelFsp = pkgs.callPackage ./nix/intel-fsp.nix { };
       microcodeIntelRaw =
@@ -281,6 +289,19 @@
       };
       cwwk-adln-nas-vboot = mkCwwkAdlnNasVboot { };
       qemuQ35 = mkQemuQ35 { };
+      qemuQ35Tpm2 = mkQemuQ35 {
+        extraConfig = {
+          PAYLOAD_FILE = crabefiUpstream.package.payload;
+          TPM2 = true;
+          TPM_MEASURED_BOOT = true;
+          TPM_LOG_TPM2 = true;
+          TPM_HASH_SHA1 = true;
+          TPM_HASH_SHA256 = true;
+          TPM_HASH_SHA384 = true;
+          TPM_HASH_SHA512 = true;
+          DEFAULT_CONSOLE_LOGLEVEL_7 = true;
+        };
+      };
 
       release = pkgs.runCommand "coreboot-crabefi-release-${self.shortRev or self.dirtyShortRev or "unknown"}" { } ''
         mkdir -p "$out"
@@ -332,6 +353,7 @@
           release
           ;
         qemu-q35 = qemuQ35;
+        qemu-q35-tpm2 = qemuQ35Tpm2;
         crabefi = crabefiHeadless.package;
         crabefi-tests = crabefiHeadless.tests;
         default = redrix;
@@ -350,6 +372,11 @@
         qemu-q35-boot = import ./test-qemu-q35.nix {
           inherit pkgs;
           bios = qemuQ35;
+        };
+
+        qemu-q35-tpm2-boot = import ./test-qemu-q35-tpm2.nix {
+          inherit pkgs;
+          bios = qemuQ35Tpm2;
         };
 
         crabefi-tests = crabefiHeadless.tests;
