@@ -20,11 +20,11 @@
     "crabefi-src": {
       "flake": false,
       "locked": {
-        "lastModified": 1798355085,
-        "narHash": "sha256-FuZsOJli8bSKYzL/Q7aCQxWDhzw44MkyECEpwF/Ldmc=",
+        "lastModified": 1798380934,
+        "narHash": "sha256-rlk6iGqHlj2oDz0kTFmKJ7De5DJumyJKvwOPQsgugwY=",
         "owner": "tomfitzhenry",
         "repo": "CrabEFI",
-        "rev": "adaa5659634428d663a1fc19f8f3f6de167c95b5",
+        "rev": "a4af64c0fc065f65bfb1b57121f763980bddcda1",
         "type": "github"
       },
       "original": {
