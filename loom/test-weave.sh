@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Hermetic unit and integration tests for loom/weave.sh and git-loom.
+# Hermetic unit and integration tests for loom/weave.py.
 set -euo pipefail
 
-WEAVE_SH="$(cd "$(dirname "$0")" && pwd)/weave.sh"
+WEAVE_PY="$(cd "$(dirname "$0")" && pwd)/weave.py"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
@@ -19,7 +19,6 @@ CID_4="I3333333333333333333333333333333333333333"
 echo "=== 1. Setting up synthetic coreboot git repo ==="
 git init -q -b main "$WORK/repo"
 cd "$WORK/repo"
-git config loom.changeId false
 
 mkdir -p src/drivers/smmstore src/mainboard/google/brya payload
 echo "smmstore-v1" > src/drivers/smmstore/Kconfig
@@ -54,9 +53,10 @@ Signed-off-by: Test Bot <bot@example.com>"
 
 # local-ci branch
 git checkout -q -b local-ci 26.12
-mkdir -p loom
-cp "$WEAVE_SH" loom/weave.sh
-chmod +x loom/weave.sh
+mkdir -p loom .github/workflows
+cp "$WEAVE_PY" loom/weave.py
+chmod +x loom/weave.py
+echo "name: rebase" > .github/workflows/rebase.yml
 cat > loom/loom.toml << 'EOF'
 base = "26.12"
 integration_branch = "lab/integration"
@@ -92,12 +92,13 @@ cat > flake.lock << 'EOF'
   "version": 7
 }
 EOF
-git add loom/ flake.lock
+git add loom/ .github/ flake.lock
 git commit -q -m "loom: initial manifest"
+INITIAL_LOCAL_CI_SHA="$(git rev-parse local-ci)"
 
-echo "=== 2. Testing weave.sh verify & apply ==="
-./loom/weave.sh verify
-./loom/weave.sh apply
+echo "=== 2. Testing weave.py verify & apply ==="
+./loom/weave.py verify
+./loom/weave.py apply
 
 git checkout -q lab/integration
 grep -q "payload-is-uefi" payload/Kconfig
@@ -118,7 +119,7 @@ integration_branch = "lab/integration"
 name = "bad/no-sob"
 upstream = true
 EOF
-if ./loom/weave.sh verify --manifest "$WORK/bad-sob.toml" 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/bad-sob.toml" 2>/dev/null; then
   echo "FAIL: expected missing Signed-off-by to fail verify" >&2
   exit 1
 fi
@@ -137,7 +138,7 @@ integration_branch = "lab/integration"
 name = "bad/no-change-id"
 upstream = true
 EOF
-if ./loom/weave.sh verify --manifest "$WORK/bad-cid.toml" 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/bad-cid.toml" 2>/dev/null; then
   echo "FAIL: expected missing Change-Id to fail verify" >&2
   exit 1
 fi
@@ -157,7 +158,7 @@ integration_branch = "lab/integration"
 name = "bad/touches-ci"
 upstream = true
 EOF
-if ./loom/weave.sh verify --manifest "$WORK/bad-ci.toml" 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/bad-ci.toml" 2>/dev/null; then
   echo "FAIL: expected upstream branch touching redrix-vboot.fmd to fail verify" >&2
   exit 1
 fi
@@ -177,7 +178,7 @@ integration_branch = "lab/integration"
 name = "bad/touches-nix"
 upstream = true
 EOF
-if ./loom/weave.sh verify --manifest "$WORK/bad-nix.toml" 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/bad-nix.toml" 2>/dev/null; then
   echo "FAIL: expected upstream branch touching nix/ to fail verify" >&2
   exit 1
 fi
@@ -198,7 +199,7 @@ integration_branch = "lab/integration"
 name = "bad/sensitive-upstream"
 upstream = true
 EOF
-if ./loom/weave.sh verify --manifest "$WORK/bad-sens.toml" 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/bad-sens.toml" 2>/dev/null; then
   echo "FAIL: expected blobs/ file on upstream branch to fail verify" >&2
   exit 1
 fi
@@ -214,7 +215,7 @@ integration_branch = "lab/integration"
 name = "bad/local-bin"
 upstream = false
 EOF
-if ./loom/weave.sh verify --manifest "$WORK/bad-local-bin.toml" 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/bad-local-bin.toml" 2>/dev/null; then
   echo "FAIL: expected *.bin on non-upstream branch to fail verify" >&2
   exit 1
 fi
@@ -230,7 +231,7 @@ integration_branch = "lab/integration"
 name = "bad/local-leak"
 upstream = false
 EOF
-if ./loom/weave.sh verify --manifest "$WORK/bad-local-leak.toml" 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/bad-local-leak.toml" 2>/dev/null; then
   echo "FAIL: expected /home/dev/ leak on non-upstream branch to fail verify" >&2
   exit 1
 fi
@@ -258,7 +259,7 @@ integration_branch = "lab/integration"
 name = "bad/local-path-lock"
 upstream = false
 EOF
-if ./loom/weave.sh verify --manifest "$WORK/bad-lock.toml" 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/bad-lock.toml" 2>/dev/null; then
   echo "FAIL: expected path flake.lock to fail verify" >&2
   exit 1
 fi
@@ -272,7 +273,7 @@ integration_branch = "lab/integration"
 name = "$denied"
 upstream = false
 EOF
-  if ./loom/weave.sh verify --manifest "$WORK/bad-deny.toml" 2>/dev/null; then
+  if ./loom/weave.py verify --manifest "$WORK/bad-deny.toml" 2>/dev/null; then
     echo "FAIL: expected denylisted branch '$denied' to fail verify" >&2
     exit 1
   fi
@@ -285,7 +286,7 @@ git commit -q -a -m "payload: conflict
 
 Change-Id: $CID_4
 Signed-off-by: Test Bot <bot@example.com>"
-if ./loom/weave.sh verify --manifest "$WORK/repo/loom/loom.toml" --extra-branch bad/conflict 2>/dev/null; then
+if ./loom/weave.py verify --manifest "$WORK/repo/loom/loom.toml" --extra-branch bad/conflict 2>/dev/null; then
   echo "FAIL: expected conflicting extra branch to fail verify" >&2
   exit 1
 fi
@@ -300,7 +301,14 @@ git commit -q -m "coreboot 27.03"
 git tag 27.03
 
 git checkout -q local-ci
-./loom/weave.sh rebase 27.03
+./loom/weave.py rebase 27.03
+
+git merge-base --is-ancestor "$INITIAL_LOCAL_CI_SHA" local-ci
+CHANGED_ON_LOCAL_CI="$(git diff --name-only "$INITIAL_LOCAL_CI_SHA..local-ci")"
+if [ "$CHANGED_ON_LOCAL_CI" != "loom/loom.toml" ]; then
+  echo "FAIL: expected local-ci rebase commit to touch only loom/loom.toml, got: $CHANGED_ON_LOCAL_CI" >&2
+  exit 1
+fi
 
 if grep -q "feat/cfr-uefi-payload" loom/loom.toml; then
   echo "FAIL: expected upstreamed branch feat/cfr-uefi-payload to be dropped from loom.toml" >&2
@@ -310,6 +318,7 @@ grep -q 'base = "27.03"' loom/loom.toml
 
 git checkout -q lab/integration
 git merge-base --is-ancestor 27.03 lab/integration
+test -f .github/workflows/rebase.yml
 grep -q "unrelated-upstream-change" src/mainboard/google/brya/README
 grep -q "payload-is-uefi" payload/Kconfig
 grep -q "brya-fix" src/mainboard/google/brya/Kconfig

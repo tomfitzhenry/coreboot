@@ -57,7 +57,7 @@ jobs:
           fi
           echo "target_ref=$TARGET_REF" >> "$GITHUB_OUTPUT"
           nix flake check path:./loom -L
-          nix develop path:./loom#default --command ./loom/weave.sh rebase "$TARGET_REF"
+          nix develop path:./loom#default --command ./loom/weave.py rebase "$TARGET_REF"
 
       - name: Build redrix, run checks, and verify ROM hygiene
         run: |

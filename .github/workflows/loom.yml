@@ -65,8 +65,8 @@ jobs:
             fi
           fi
           nix flake check path:./loom -L
-          nix develop path:./loom#default --command ./loom/weave.sh verify "${EXTRA_ARGS[@]}"
-          nix develop path:./loom#default --command ./loom/weave.sh apply "${EXTRA_ARGS[@]}"
+          nix develop path:./loom#default --command ./loom/weave.py verify "${EXTRA_ARGS[@]}"
+          nix develop path:./loom#default --command ./loom/weave.py apply "${EXTRA_ARGS[@]}"
 
       - name: Build all board ROMs and run flake checks
         run: |

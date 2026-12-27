@@ -17,10 +17,6 @@
       url = "github:tomfitzhenry/CrabEFI/feat/intel-lpss-i2c";
       flake = false;
     };
-    git-loom-src = {
-      url = "github:narnaud/git-loom/v1.1.0";
-      flake = false;
-    };
   };
 
   outputs =
@@ -31,7 +27,6 @@
       crane,
       coreboot-blobs,
       crabefi-src,
-      git-loom-src,
     }:
     let
       system = "x86_64-linux";
@@ -78,23 +73,6 @@
               cp -r intel-ucode intel-ucode-with-caveats "$raw/"
             '';
           })).raw;
-
-      git-loom = pkgs.rustPlatform.buildRustPackage {
-        pname = "git-loom";
-        version = "1.1.0";
-        src = git-loom-src;
-        cargoLock.lockFile = "${git-loom-src}/Cargo.lock";
-        nativeBuildInputs = [
-          pkgs.pkg-config
-          pkgs.git
-        ];
-        buildInputs = [
-          pkgs.libgit2
-          pkgs.openssl
-          pkgs.zlib
-        ];
-        doCheck = false;
-      };
 
       crabefiWithLpss = withUi: if withUi then crabefiUi.package else crabefiHeadless.package;
 
@@ -385,20 +363,23 @@
           pkgs.runCommand "loom-tests"
             {
               nativeBuildInputs = [
-                git-loom
                 pkgs.git
+                pkgs.mypy
                 pkgs.python3
+                pkgs.ruff
               ];
             }
             ''
               export HOME="$TMPDIR/home"
               mkdir -p "$HOME" "$TMPDIR/loom"
-              cp ${./loom/weave.sh} "$TMPDIR/loom/weave.sh"
+              cp ${./loom/weave.py} "$TMPDIR/loom/weave.py"
               cp ${./loom/test-weave.sh} "$TMPDIR/loom/test-weave.sh"
               cp ${./loom/loom.toml} "$TMPDIR/loom/loom.toml"
               cp ${./loom/verify-rom.py} "$TMPDIR/loom/verify-rom.py"
               chmod -R +w "$TMPDIR/loom"
               patchShebangs "$TMPDIR/loom"
+              mypy --strict --cache-dir="$TMPDIR/mypy-cache" "$TMPDIR/loom/weave.py"
+              ruff check --cache-dir="$TMPDIR/ruff-cache" "$TMPDIR/loom/weave.py"
               "$TMPDIR/loom/test-weave.sh"
               python3 -m py_compile "$TMPDIR/loom/verify-rom.py"
               touch "$out"
