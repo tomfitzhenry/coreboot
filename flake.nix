@@ -335,7 +335,7 @@
             ];
           }
           ''
-            python3 ${./loom/verify-rom.py} --board ${board} ${romPkg}
+            python3 ${./ci/verify-rom.py} --board ${board} ${romPkg}
             touch "$out"
           '';
     in
