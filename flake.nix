@@ -296,10 +296,7 @@
           TPM2 = true;
           TPM_MEASURED_BOOT = true;
           TPM_LOG_TPM2 = true;
-          TPM_HASH_SHA1 = true;
           TPM_HASH_SHA256 = true;
-          TPM_HASH_SHA384 = true;
-          TPM_HASH_SHA512 = true;
           DEFAULT_CONSOLE_LOGLEVEL_7 = true;
         };
       };
@@ -314,10 +311,7 @@
             TPM2 = true;
             TPM_MEASURED_BOOT = true;
             TPM_LOG_TPM2 = true;
-            TPM_HASH_SHA1 = true;
             TPM_HASH_SHA256 = true;
-            TPM_HASH_SHA384 = true;
-            TPM_HASH_SHA512 = true;
             DEFAULT_CONSOLE_LOGLEVEL_7 = true;
           };
         }).overrideAttrs

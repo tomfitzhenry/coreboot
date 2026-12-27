@@ -38,7 +38,7 @@ let
   };
 in
 pkgs.testers.runNixOSTest {
-  name = "qemu-q35-crabefi-tpm2-multi-bank";
+  name = "qemu-q35-crabefi-tpm2";
 
   nodes.machine =
     { ... }:
@@ -50,13 +50,21 @@ pkgs.testers.runNixOSTest {
       boot.loader.systemd-boot.enable = true;
       boot.kernelParams = [ "console=ttyS0" ];
 
-      # Boot coreboot (4-bank TPM_MEASURED_BOOT) + unmodified upstream CrabEFI.
+      # Boot stock single-bank SHA-256 coreboot + unmodified upstream CrabEFI.
       virtualisation.bios = bios;
       virtualisation.qemu.package = pkgs.lib.mkForce qemuNoPflash;
       virtualisation.qemu.options = [ "-machine q35" ];
 
       virtualisation.tpm.enable = true;
       virtualisation.tpm.deviceModel = "tpm-tis";
+      # Allocate SHA-256 only so swtpm's active banks match coreboot's SpecID,
+      # then reset swtpm so the allocation takes effect before qemu-vm.nix's shutdown.
+      virtualisation.tpm.provisioning = ''
+        tpm2_pcrallocate sha1:none+sha256:all+sha384:none+sha512:none
+        tpm2_shutdown --clear
+        ${pkgs.swtpm}/bin/swtpm_ioctl --unix "$NIX_SWTPM_DIR/socket.ctrl" -i
+        tpm2_startup --clear
+      '';
 
       environment.systemPackages = [ pkgs.python3 ];
     };
@@ -80,18 +88,18 @@ pkgs.testers.runNixOSTest {
         machine.succeed("test -c /dev/tpm0")
         machine.succeed("test -r /sys/kernel/security/tpm0/binary_bios_measurements")
 
-    with subtest("CrabEFI continues coreboot multi-bank TCG2 log in hardware TPM mode and extends all active PCR banks"):
+    with subtest("CrabEFI continues coreboot SHA-256 TCG2 log in hardware TPM mode"):
         machine.succeed("""python3 - << 'PYEOF'
     import hashlib
     import pathlib
     import struct
 
     ALGS = {
-        0x0004: ("sha1", 20, hashlib.sha1),
         0x000B: ("sha256", 32, hashlib.sha256),
-        0x000C: ("sha384", 48, hashlib.sha384),
-        0x000D: ("sha512", 64, hashlib.sha512),
     }
+
+    active_banks = sorted(p.name for p in pathlib.Path("/sys/class/tpm/tpm0").glob("pcr-*"))
+    assert active_banks == ["pcr-sha256"], f"expected SHA-256-only swtpm, got {active_banks}"
 
     log = pathlib.Path("/sys/kernel/security/tpm0/binary_bios_measurements").read_bytes()
     assert len(log) > 64, f"event log too short: {len(log)}"
@@ -104,20 +112,15 @@ pkgs.testers.runNixOSTest {
     sig = log[off : off + 16]
     assert sig == b"Spec ID Event03" + bytes([0]), f"unexpected SpecID signature: {sig!r}"
     num_algs = struct.unpack_from("<I", log, off + 24)[0]
-    assert num_algs == 4, f"expected 4 algorithms in SpecID, got {num_algs}"
+    assert num_algs == 1, f"expected 1 algorithm in SpecID, got {num_algs}"
 
     alg_off = off + 28
-    spec_algs = []
-    for _ in range(num_algs):
-        alg_id, digest_size = struct.unpack_from("<HH", log, alg_off)
-        assert alg_id in ALGS and ALGS[alg_id][1] == digest_size, f"bad alg {alg_id:#x}/{digest_size}"
-        spec_algs.append(alg_id)
-        alg_off += 4
-    assert set(spec_algs) == set(ALGS.keys()), f"SpecID alg mismatch: {spec_algs}"
+    alg_id, digest_size = struct.unpack_from("<HH", log, alg_off)
+    assert alg_id == 0x000B and digest_size == 32, f"bad alg {alg_id:#x}/{digest_size}"
 
-    # Advance past SpecID event to packed TCG_PCR_EVENT2 entries.
+    # Advance past SpecID event to TCG_PCR_EVENT2 entries.
     pos = 32 + ev_size
-    replayed = {alg: {pcr: bytes(ALGS[alg][1]) for pcr in range(24)} for alg in ALGS}
+    replayed = {pcr: bytes(32) for pcr in range(24)}
     saw_coreboot_event = False
     saw_vboot_event = False
     saw_uefi_event = False
@@ -128,19 +131,14 @@ pkgs.testers.runNixOSTest {
         if pcr == 0 and etype == 0 and dcount == 0:
             break
         pos += 12
-        assert dcount == 4, f"event {event_count} has digest_count={dcount}, expected 4"
-        seen_algs = set()
-        for _ in range(dcount):
-            alg_id = struct.unpack_from("<H", log, pos)[0]
-            pos += 2
-            assert alg_id in ALGS, f"unknown alg {alg_id:#x} in event {event_count}"
-            _, dlen, hfn = ALGS[alg_id]
-            digest = log[pos : pos + dlen]
-            pos += dlen
-            seen_algs.add(alg_id)
-            if pcr < 24 and etype != 3:
-                replayed[alg_id][pcr] = hfn(replayed[alg_id][pcr] + digest).digest()
-        assert seen_algs == set(ALGS.keys()), f"event {event_count} missing banks: {seen_algs}"
+        assert dcount == 1, f"event {event_count} has digest_count={dcount}, expected 1"
+        alg_id = struct.unpack_from("<H", log, pos)[0]
+        pos += 2
+        assert alg_id == 0x000B, f"unexpected alg {alg_id:#x} in event {event_count}"
+        digest = log[pos : pos + 32]
+        pos += 32
+        if pcr < 24 and etype != 3:
+            replayed[pcr] = hashlib.sha256(replayed[pcr] + digest).digest()
         dlen = struct.unpack_from("<I", log, pos)[0]
         pos += 4
         data = log[pos : pos + dlen]
@@ -159,19 +157,18 @@ pkgs.testers.runNixOSTest {
     if expect_vboot:
         assert saw_vboot_event, "no VBOOT measurements found in TCG2 event log"
 
-    # Verify hardware TPM PCRs across all 4 banks are non-zero and match replayed event log.
+    # Verify hardware TPM SHA-256 PCRs are non-zero and match replayed event log.
     # (PCR 10 is also extended by Linux IMA after boot, so vboot is verified via PCR 1 + event log.)
     pcrs_to_check = (1, 2, 4, 7) if expect_vboot else (2, 4, 7)
-    for alg_id, (name, dlen, _) in ALGS.items():
-        zero_hex = "00" * dlen
-        for pcr in pcrs_to_check:
-            pcr_path = pathlib.Path(f"/sys/class/tpm/tpm0/pcr-{name}/{pcr}")
-            actual = pcr_path.read_text().strip().lower()
-            expected = replayed[alg_id][pcr].hex()
-            assert actual != zero_hex, f"PCR {pcr} ({name}) is still zero (CrabEFI fell back to log-only mode?)"
-            assert actual == expected, f"PCR {pcr} ({name}) mismatch: hw={actual} != replayed={expected}"
+    zero_hex = "00" * 32
+    for pcr in pcrs_to_check:
+        pcr_path = pathlib.Path(f"/sys/class/tpm/tpm0/pcr-sha256/{pcr}")
+        actual = pcr_path.read_text().strip().lower()
+        expected = replayed[pcr].hex()
+        assert actual != zero_hex, f"PCR {pcr} (sha256) is still zero (CrabEFI fell back to log-only mode?)"
+        assert actual == expected, f"PCR {pcr} (sha256) mismatch: hw={actual} != replayed={expected}"
 
-    print(f"Verified {event_count} 4-bank TCG2 events and exact PCR {pcrs_to_check} replay across SHA-1/256/384/512.")
+    print(f"Verified {event_count} SHA-256 TCG2 events and exact PCR {pcrs_to_check} replay.")
     PYEOF""")
   '';
 }
