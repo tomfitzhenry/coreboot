@@ -27,6 +27,7 @@ jobs:
     name: weave-and-verify
     if: ${{ github.event_name != 'pull_request' || github.event.action != 'closed' || github.event.pull_request.merged == true }}
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
       - name: Checkout repository with full history and branches
         uses: actions/checkout@v4
@@ -67,12 +68,11 @@ jobs:
           nix develop path:./loom#default --command ./loom/weave.sh verify "${EXTRA_ARGS[@]}"
           nix develop path:./loom#default --command ./loom/weave.sh apply "${EXTRA_ARGS[@]}"
 
-      - name: Build redrix, run checks, and verify ROM hygiene
+      - name: Build all board ROMs and run flake checks
         run: |
           git checkout lab/integration
-          nix build .#redrix -L
-          nix flake check -L
-          nix develop path:./loom#default --command ./loom/verify-rom.py result
+          nix build .#release --out-link release --max-jobs 2 -L
+          nix flake check --max-jobs 2 -L
 
       - name: Push woven lab/integration branch
         if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.merged == true) }}

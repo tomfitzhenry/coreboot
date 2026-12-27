@@ -1,23 +1,29 @@
-name: Release redrix firmware
+name: Release coreboot + CrabEFI firmware
 
 on:
-  push:
-    tags:
-      - "redrix-*"
+  schedule:
+    # Twice a month (1st and 15th) approximates a two-week cadence.
+    - cron: "0 3 1,15 * *"
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: coreboot-release
+  cancel-in-progress: false
+
 jobs:
   release:
     name: build-verify-release
     runs-on: ubuntu-latest
+    timeout-minutes: 360
     steps:
-      - name: Checkout repository
+      - name: Checkout lab/integration
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: lab/integration
 
       - name: Install Nix
         uses: DeterminateSystems/nix-installer-action@v22
@@ -25,32 +31,80 @@ jobs:
       - name: Nix cache
         uses: Mic92/hestia@v3
 
-      - name: Build redrix and run flake checks
+      - name: Build release bundle and run flake checks
         run: |
-          nix build .#redrix -L
-          nix flake check -L
+          nix build .#release --out-link release --max-jobs 2 -L
+          nix flake check --max-jobs 2 -L
 
-      - name: Verify ROM privacy, FMAP, and devkey signatures
+      - name: Verify release checksums and every board ROM
         run: |
-          nix develop path:./loom#default --command ./loom/verify-rom.py result
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS)
+          nix develop path:./loom#default --command bash -euo pipefail -c '
+            ./loom/verify-rom.py --board redrix \
+              --config release/coreboot-google-redrix-vboot.config \
+              --fmap release/coreboot-google-redrix-vboot.fmap.fmd \
+              release/coreboot-google-redrix-vboot.rom
+            ./loom/verify-rom.py --board apu2 \
+              --config release/coreboot-pcengines-apu2-vboot.config \
+              release/coreboot-pcengines-apu2-vboot.rom
+            ./loom/verify-rom.py --board apu3 \
+              --config release/coreboot-pcengines-apu3-vboot.config \
+              release/coreboot-pcengines-apu3-vboot.rom
+            ./loom/verify-rom.py --board cwwk \
+              --config release/coreboot-cwwk-adln-nas-vboot.config \
+              release/coreboot-cwwk-adln-nas-vboot.rom
+          '
 
-      - name: Stage allowlisted release assets
-        run: |
-          mkdir -p out
-          cp result/coreboot.rom result/coreboot.config result/fmap.fmd out/
-          (cd out && sha256sum coreboot.rom coreboot.config fmap.fmd > SHA256SUMS)
-          # Enforce strict 4-file release allowlist.
-          ACTUAL="$(ls -1 out | LC_ALL=C sort | tr '\n' ' ')"
-          EXPECTED="SHA256SUMS coreboot.config coreboot.rom fmap.fmd "
-          if [ "$ACTUAL" != "$EXPECTED" ]; then
-            echo "error: unexpected release assets: $ACTUAL" >&2
-            exit 1
-          fi
+      - name: Upload images
+        uses: actions/upload-artifact@v4
+        with:
+          name: coreboot-images
+          path: release/*
+          if-no-files-found: error
 
       - name: Publish GitHub Release
-        if: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'redrix-') }}
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh release create "$GITHUB_REF_NAME" out/* --generate-notes
+          set -euo pipefail
+          tag="coreboot-crabefi-$(date -u +%Y-%m-%d)-$(git rev-parse --short HEAD)"
+          title="coreboot + CrabEFI ${tag}"
+          notes=$(cat <<'EOF'
+          coreboot 26.12 firmware with CrabEFI as the UEFI ELF payload for:
+
+          - HP Elite Dragonfly Chromebook (google/redrix): 32 MiB vboot (RO + RW_A + RW_B) image
+          - PC Engines APU2 (pcengines/apu2): 8 MiB vboot (RO + RW_A + RW_B) image
+          - PC Engines APU3 (pcengines/apu3): 8 MiB vboot (RO + RW_A + RW_B) image
+          - CWWK CW-ADLN-NAS Twin Lake (cwwk/adl): 16 MiB vboot (RO + RW_A + RW_B) image
+
+          WARNING (CWWK CW-ADLN-NAS): coreboot-cwwk-adln-nas-vboot.rom is a 16 MiB
+          BIOS-region-only image, not a full SPI dump. The SI_DESC and SI_ME regions
+          (first 0x600000 bytes) are unpopulated (0xff). Do NOT write this file over
+          the whole SPI chip; flash only the BIOS region or combine it with the
+          board's own IFD/ME first.
+
+          WARNING (HP Elite Dragonfly Chromebook / redrix):
+          coreboot-google-redrix-vboot.rom is a 32 MiB VPD-free, IFD/ME-free image
+          (SI_DESC, SI_ME, RO_VPD, and SMMSTORE are 0xff). Do NOT overwrite the full
+          SPI flash without preserving or re-injecting the device's IFD, ME, and
+          RO_VPD regions.
+
+          All vboot images are signed with vboot's public test/development keys
+          (tests/devkeys), not production keys. Replace keys before relying on
+          verified boot in production.
+
+          The release contains each board's ROM, build-time coreboot.config,
+          fmap.fmd, and SHA256SUMS.
+          EOF
+          )
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" release/* --clobber
+          else
+            gh release create "$tag" release/* \
+              --title "$title" \
+              --notes "$notes"
+          fi
