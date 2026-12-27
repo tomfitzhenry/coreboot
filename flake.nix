@@ -386,8 +386,8 @@
         apu3-verify = mkVerifyCheck "apu3" apu3-vboot;
         cwwk-verify = mkVerifyCheck "cwwk" cwwk-adln-nas-vboot;
 
-        loom-tests =
-          pkgs.runCommand "loom-tests"
+        integrate-tests =
+          pkgs.runCommand "integrate-tests"
             {
               nativeBuildInputs = [
                 pkgs.git
@@ -398,17 +398,17 @@
             }
             ''
               export HOME="$TMPDIR/home"
-              mkdir -p "$HOME" "$TMPDIR/loom"
-              cp ${./loom/weave.py} "$TMPDIR/loom/weave.py"
-              cp ${./loom/test-weave.sh} "$TMPDIR/loom/test-weave.sh"
-              cp ${./loom/loom.toml} "$TMPDIR/loom/loom.toml"
-              cp ${./loom/verify-rom.py} "$TMPDIR/loom/verify-rom.py"
-              chmod -R +w "$TMPDIR/loom"
-              patchShebangs "$TMPDIR/loom"
-              mypy --strict --cache-dir="$TMPDIR/mypy-cache" "$TMPDIR/loom/weave.py"
-              ruff check --cache-dir="$TMPDIR/ruff-cache" "$TMPDIR/loom/weave.py"
-              "$TMPDIR/loom/test-weave.sh"
-              python3 -m py_compile "$TMPDIR/loom/verify-rom.py"
+              mkdir -p "$HOME" "$TMPDIR/ci"
+              cp ${./ci/integrate.py} "$TMPDIR/ci/integrate.py"
+              cp ${./ci/test-integrate.sh} "$TMPDIR/ci/test-integrate.sh"
+              cp ${./ci/integrate.toml} "$TMPDIR/ci/integrate.toml"
+              cp ${./ci/verify-rom.py} "$TMPDIR/ci/verify-rom.py"
+              chmod -R +w "$TMPDIR/ci"
+              patchShebangs "$TMPDIR/ci"
+              mypy --strict --cache-dir="$TMPDIR/mypy-cache" "$TMPDIR/ci/integrate.py"
+              ruff check --cache-dir="$TMPDIR/ruff-cache" "$TMPDIR/ci/integrate.py"
+              "$TMPDIR/ci/test-integrate.sh"
+              python3 -m py_compile "$TMPDIR/ci/verify-rom.py"
               touch "$out"
             '';
       };

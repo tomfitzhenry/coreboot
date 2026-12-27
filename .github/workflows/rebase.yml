@@ -10,17 +10,16 @@ on:
         required: false
         default: ""
       dry_run:
-        description: "Build and test the rebased weave without pushing"
+        description: "Build and test the rebased integration without pushing"
         required: false
         type: boolean
         default: false
 
 permissions:
   contents: write
-  issues: write
 
 concurrency:
-  group: loom-upstream-rebase
+  group: upstream-rebase
   cancel-in-progress: false
 
 jobs:
@@ -48,61 +47,25 @@ jobs:
           git remote add upstream https://review.coreboot.org/coreboot || true
           git fetch --tags upstream main
 
-      - name: Rebase feature branches and weave lab/integration
-        id: rebase
+      - name: Replay feature branches and rebuild lab/integration
         run: |
           TARGET_REF="${{ inputs.upstream_ref }}"
           if [ -z "$TARGET_REF" ]; then
             TARGET_REF="$(git describe --tags --abbrev=0 upstream/main)"
           fi
-          echo "target_ref=$TARGET_REF" >> "$GITHUB_OUTPUT"
-          nix flake check path:./loom -L
-          nix develop path:./loom#default --command ./loom/weave.py rebase "$TARGET_REF"
+          nix flake check path:./ci -L
+          nix develop path:./ci#default --command \
+            ./ci/integrate.py rebase "$TARGET_REF" --push-refspecs-file /tmp/push-refspecs.txt
 
       - name: Build redrix, run checks, and verify ROM hygiene
         run: |
           git checkout lab/integration
           nix build .#redrix -L
           nix flake check -L
-          nix develop path:./loom#default --command ./loom/verify-rom.py result
+          nix develop path:./ci#default --command ./ci/verify-rom.py result
 
       - name: Atomically push rebased branches and lab/integration
         if: ${{ !inputs.dry_run }}
         run: |
-          git checkout local-ci
-          REFS=(
-            "refs/heads/local-ci:refs/heads/local-ci"
-            "refs/heads/lab/integration:refs/heads/lab/integration"
-          )
-          while IFS= read -r branch; do
-            [ -n "$branch" ] || continue
-            case "$branch" in
-              apu2-*|cwwk-*|cyan-*|tom|master|main)
-                echo "error: refusing to push denylisted branch $branch" >&2
-                exit 1
-                ;;
-            esac
-            REFS+=("refs/heads/$branch:refs/heads/$branch")
-          done < <(python3 -c '
-          import tomllib
-          with open("loom/loom.toml", "rb") as f:
-              cfg = tomllib.load(f)
-          for b in cfg.get("branch", []):
-              if b["name"] != "local-ci":
-                  print(b["name"])
-          ')
+          mapfile -t REFS < /tmp/push-refspecs.txt
           git push --atomic --force-with-lease origin "${REFS[@]}"
-
-      - name: Open or update issue on rebase/test failure
-        if: failure()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TITLE="git-loom: automated coreboot rebase failed (${{ steps.rebase.outputs.target_ref || 'latest' }})"
-          BODY="Automated rebase onto review.coreboot.org/coreboot failed in workflow run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Live branches were not modified."
-          EXISTING="$(gh issue list --repo "${{ github.repository }}" --state open --search "git-loom: automated coreboot rebase failed in:title" --json number --jq '.[0].number // empty')"
-          if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --repo "${{ github.repository }}" --body "$BODY"
-          else
-            gh issue create --repo "${{ github.repository }}" --title "$TITLE" --body "$BODY"
-          fi

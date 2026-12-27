@@ -1,6 +1,6 @@
 # coreboot + CrabEFI
 
-Personal coreboot (`26.12`) + [CrabEFI](https://github.com/ArthurHeymans/CrabEFI) vboot images, maintained with `git-loom` (see [`loom/README.md`](loom/README.md)).
+Personal coreboot + [CrabEFI](https://github.com/ArthurHeymans/CrabEFI) vboot images, integrated into `lab/integration` via [`ci/integrate.py`](ci/integrate.py) (`git replay --contained` + `git merge-tree --write-tree`).
 
 ## Targets
 

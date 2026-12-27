@@ -40,18 +40,18 @@ jobs:
         run: |
           set -euo pipefail
           (cd release && sha256sum -c SHA256SUMS)
-          nix develop path:./loom#default --command bash -euo pipefail -c '
-            ./loom/verify-rom.py --board redrix \
+          nix develop path:./ci#default --command bash -euo pipefail -c '
+            ./ci/verify-rom.py --board redrix \
               --config release/coreboot-google-redrix-vboot.config \
               --fmap release/coreboot-google-redrix-vboot.fmap.fmd \
               release/coreboot-google-redrix-vboot.rom
-            ./loom/verify-rom.py --board apu2 \
+            ./ci/verify-rom.py --board apu2 \
               --config release/coreboot-pcengines-apu2-vboot.config \
               release/coreboot-pcengines-apu2-vboot.rom
-            ./loom/verify-rom.py --board apu3 \
+            ./ci/verify-rom.py --board apu3 \
               --config release/coreboot-pcengines-apu3-vboot.config \
               release/coreboot-pcengines-apu3-vboot.rom
-            ./loom/verify-rom.py --board cwwk \
+            ./ci/verify-rom.py --board cwwk \
               --config release/coreboot-cwwk-adln-nas-vboot.config \
               release/coreboot-cwwk-adln-nas-vboot.rom
           '
