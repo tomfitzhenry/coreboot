@@ -132,6 +132,7 @@
               CHROMEOS = true;
               VBOOT = true;
               VBOOT_SLOTS_RW_AB = true;
+              VBOOT_CLEAR_RECOVERY_IN_RAMSTAGE = true;
               # brya unconditionally selects VBOOT_EARLY_EC_SYNC; without ecrw.hash in CBFS,
               # EC software sync must be disabled in GBB to avoid recovery 0x22.
               GBB_FLAG_DISABLE_EC_SOFTWARE_SYNC = true;
@@ -302,6 +303,31 @@
           DEFAULT_CONSOLE_LOGLEVEL_7 = true;
         };
       };
+      qemuQ35VbootTpm2 =
+        (mkQemuQ35 {
+          extraConfig = {
+            PAYLOAD_FILE = crabefiUpstream.package.payload;
+            VBOOT = true;
+            VBOOT_SLOTS_RW_AB = true;
+            # qemu-q35's vboot-rwab-8M.fmd has no SMMSTORE region.
+            SMMSTORE = false;
+            TPM2 = true;
+            TPM_MEASURED_BOOT = true;
+            TPM_LOG_TPM2 = true;
+            TPM_HASH_SHA1 = true;
+            TPM_HASH_SHA256 = true;
+            TPM_HASH_SHA384 = true;
+            TPM_HASH_SHA512 = true;
+            DEFAULT_CONSOLE_LOGLEVEL_7 = true;
+          };
+        }).overrideAttrs
+          (old: {
+            buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.openssl ];
+            makeFlags = (old.makeFlags or [ ]) ++ [
+              "UPDATED_SUBMODULES=1"
+              "FUTILITY=${pkgs.vboot_reference}/bin/futility"
+            ];
+          });
 
       release = pkgs.runCommand "coreboot-crabefi-release-${self.shortRev or self.dirtyShortRev or "unknown"}" { } ''
         mkdir -p "$out"
@@ -354,6 +380,7 @@
           ;
         qemu-q35 = qemuQ35;
         qemu-q35-tpm2 = qemuQ35Tpm2;
+        qemu-q35-vboot-tpm2 = qemuQ35VbootTpm2;
         crabefi = crabefiHeadless.package;
         crabefi-tests = crabefiHeadless.tests;
         default = redrix;
@@ -377,6 +404,12 @@
         qemu-q35-tpm2-boot = import ./test-qemu-q35-tpm2.nix {
           inherit pkgs;
           bios = qemuQ35Tpm2;
+        };
+
+        qemu-q35-vboot-tpm2-boot = import ./test-qemu-q35-tpm2.nix {
+          inherit pkgs;
+          bios = qemuQ35VbootTpm2;
+          expectVboot = true;
         };
 
         crabefi-tests = crabefiHeadless.tests;

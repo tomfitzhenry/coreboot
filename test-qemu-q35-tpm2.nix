@@ -1,4 +1,8 @@
-{ pkgs, bios }:
+{
+  pkgs,
+  bios,
+  expectVboot ? false,
+}:
 
 let
   # Work around upstream nixpkgs qemu-vm.nix passing OVMF pflash + cfi.pflash01
@@ -111,6 +115,7 @@ pkgs.testers.runNixOSTest {
     pos = 32 + ev_size
     replayed = {alg: {pcr: bytes(ALGS[alg][1]) for pcr in range(24)} for alg in ALGS}
     saw_coreboot_event = False
+    saw_vboot_event = False
     saw_uefi_event = False
     event_count = 0
 
@@ -138,24 +143,31 @@ pkgs.testers.runNixOSTest {
         pos += dlen
         if data.startswith((b"FMAP:", b"CBFS:")):
             saw_coreboot_event = True
+        if data.startswith(b"VBOOT:"):
+            saw_vboot_event = True
         if etype in (0x80000001, 0x80000003, 0x80000004, 0x00000004):
             saw_uefi_event = True
         event_count += 1
 
     assert saw_coreboot_event, "no coreboot measurements found in TCG2 event log"
     assert saw_uefi_event, "no CrabEFI UEFI measurements found in TCG2 event log"
+    expect_vboot = ${if expectVboot then "True" else "False"}
+    if expect_vboot:
+        assert saw_vboot_event, "no VBOOT measurements found in TCG2 event log"
 
     # Verify hardware TPM PCRs across all 4 banks are non-zero and match replayed event log.
+    # (PCR 10 is also extended by Linux IMA after boot, so vboot is verified via PCR 1 + event log.)
+    pcrs_to_check = (1, 2, 4, 7) if expect_vboot else (2, 4, 7)
     for alg_id, (name, dlen, _) in ALGS.items():
         zero_hex = "00" * dlen
-        for pcr in (2, 4, 7):
+        for pcr in pcrs_to_check:
             pcr_path = pathlib.Path(f"/sys/class/tpm/tpm0/pcr-{name}/{pcr}")
             actual = pcr_path.read_text().strip().lower()
             expected = replayed[alg_id][pcr].hex()
             assert actual != zero_hex, f"PCR {pcr} ({name}) is still zero (CrabEFI fell back to log-only mode?)"
             assert actual == expected, f"PCR {pcr} ({name}) mismatch: hw={actual} != replayed={expected}"
 
-    print(f"Verified {event_count} 4-bank TCG2 events and exact PCR 2/4/7 replay across SHA-1/256/384/512.")
+    print(f"Verified {event_count} 4-bank TCG2 events and exact PCR {pcrs_to_check} replay across SHA-1/256/384/512.")
     PYEOF""")
   '';
 }
