@@ -61,6 +61,7 @@ chip soc/intel/alderlake
 		device ref igpu on end
 		device ref crashlog off end
 		device ref xhci on end
+		device ref usb_otg on end
 		device ref shared_sram on end
 		device ref pcie_rp1 on end
 		device ref pcie_rp7 on end
