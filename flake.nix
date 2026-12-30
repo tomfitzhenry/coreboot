@@ -50,6 +50,7 @@
       inherit (pkgs) lib;
 
       buildCoreboot = pkgs.callPackage ./nix/build-coreboot.nix { };
+      linuxbootUms = import ./nix/linuxboot-ums { inherit pkgs; };
       mkCrabefi =
         {
           src ? crabefi-src,
@@ -323,6 +324,41 @@
             ];
           });
 
+      qemuQ35LinuxbootUms =
+        (buildCoreboot {
+          src = self;
+          defconfig = "emulation_qemu_x86_q35_smm_tseg";
+          pname = "coreboot-qemu-q35-vboot-linuxboot-ums";
+          patches = [ ];
+          config = {
+            PAYLOAD_NONE = false;
+            PAYLOAD_SEABIOS = false;
+            PXE = false;
+            BUILD_IPXE = false;
+            MEMTEST_SECONDARY_PAYLOAD = false;
+            PAYLOAD_LINUX = true;
+            PAYLOAD_FILE = "${linuxbootUms.kernel}/bzImage";
+            LINUX_INITRD = "${linuxbootUms.initramfs}/initramfs.cpio.xz";
+            LINUX_COMMAND_LINE = "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200";
+            COMPRESSED_PAYLOAD_NONE = true;
+            COREBOOT_ROMSIZE_KB_16384 = true;
+            FMDFILE = "${./q35-linuxboot-vboot.fmd}";
+            VBOOT = true;
+            VBOOT_SLOTS_RW_AB = true;
+            VBOOT_MOCK_SECDATA = true;
+            VBOOT_ALWAYS_ALLOW_UDC = true;
+            SMMSTORE = false;
+            DEFAULT_CONSOLE_LOGLEVEL_8 = true;
+          };
+        }).overrideAttrs
+          (old: {
+            buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.openssl ];
+            makeFlags = (old.makeFlags or [ ]) ++ [
+              "UPDATED_SUBMODULES=1"
+              "FUTILITY=${pkgs.vboot_reference}/bin/futility"
+            ];
+          });
+
       release = pkgs.runCommand "coreboot-crabefi-release-${self.shortRev or self.dirtyShortRev or "unknown"}" { } ''
         mkdir -p "$out"
         install -m644 ${apu2-vboot}/coreboot.rom "$out/coreboot-pcengines-apu2-vboot.rom"
@@ -375,6 +411,7 @@
         qemu-q35 = qemuQ35;
         qemu-q35-tpm2 = qemuQ35Tpm2;
         qemu-q35-vboot-tpm2 = qemuQ35VbootTpm2;
+        qemu-q35-linuxboot-ums = qemuQ35LinuxbootUms;
         crabefi = crabefiHeadless.package;
         crabefi-tests = crabefiHeadless.tests;
         default = redrix;
@@ -395,6 +432,13 @@
           bios = qemuQ35VbootTpm2;
           expectVboot = true;
         };
+
+        qemu-q35-linuxboot-ums = pkgs.testers.runNixOSTest (
+          import ./test-qemu-q35-linuxboot-ums.nix {
+            inherit pkgs;
+            rom = qemuQ35LinuxbootUms;
+          }
+        );
 
         crabefi-tests = crabefiHeadless.tests;
 
