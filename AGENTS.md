@@ -88,3 +88,11 @@ commit message, you should remove it.
 In addition to the instructions in this file, you **MUST** also read
 @.site-local/AGENTS.md if it exists and follow all instructions in there in the
 same manner.
+
+## Fork Integration (`tomfitzhenry/coreboot`)
+
+* Never push directly to `lab/integration`. Push changes to `local-ci`, `feat/*`,
+  or `fix/*` instead; `.github/workflows/integrate.yml` rebuilds and pushes
+  `lab/integration` after checks pass.
+* You may run `./ci/integrate.py apply` locally to test an integrated tree,
+  leaving the remote update of `lab/integration` to CI.

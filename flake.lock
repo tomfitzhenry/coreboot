@@ -1,0 +1,118 @@
+{
+  "nodes": {
+    "coreboot-blobs": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1786698802,
+        "narHash": "sha256-3s2yxLYYycNjzxTKjIW39QuE802SLv8sxK5J7WOlEyI=",
+        "owner": "coreboot",
+        "repo": "blobs",
+        "rev": "c236894e3c1de8501f007a9bf61255684c89cd30",
+        "type": "github"
+      },
+      "original": {
+        "owner": "coreboot",
+        "repo": "blobs",
+        "rev": "c236894e3c1de8501f007a9bf61255684c89cd30",
+        "type": "github"
+      }
+    },
+    "crabefi-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798380934,
+        "narHash": "sha256-rlk6iGqHlj2oDz0kTFmKJ7De5DJumyJKvwOPQsgugwY=",
+        "owner": "tomfitzhenry",
+        "repo": "CrabEFI",
+        "rev": "a4af64c0fc065f65bfb1b57121f763980bddcda1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "tomfitzhenry",
+        "ref": "feat/intel-lpss-i2c",
+        "repo": "CrabEFI",
+        "type": "github"
+      }
+    },
+    "crabefi-upstream-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797610958,
+        "narHash": "sha256-aNmmnke6TWjN7RFDwNojcSiFXWC1Yo+93dCFxDKqHR4=",
+        "owner": "ArthurHeymans",
+        "repo": "CrabEFI",
+        "rev": "afd21d725d52eba9be312d4f1aea260d98891b3d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ArthurHeymans",
+        "repo": "CrabEFI",
+        "rev": "afd21d725d52eba9be312d4f1aea260d98891b3d",
+        "type": "github"
+      }
+    },
+    "crane": {
+      "locked": {
+        "lastModified": 1797626930,
+        "narHash": "sha256-nyuiKlVSUR0uSPxoChkjRiOyr9zib9OAqIDFeCLYntU=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "d34be037e76a38deabf3b0e5605781e667f806f0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1798271609,
+        "narHash": "sha256-RyqXT19cGiIB62mtaHsO+FqelbvC+LbF0q211xQyCxY=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "08188e72276848880a783b2a36619fe3766f3173",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "coreboot-blobs": "coreboot-blobs",
+        "crabefi-src": "crabefi-src",
+        "crabefi-upstream-src": "crabefi-upstream-src",
+        "crane": "crane",
+        "nixpkgs": "nixpkgs",
+        "rust-overlay": "rust-overlay"
+      }
+    },
+    "rust-overlay": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798360360,
+        "narHash": "sha256-o/hgIfdzx63lANwiyxBLifR23vVS6jK6mreNfvka6Fo=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "571aca634c15edf0765a67167a4aa999f04324fe",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

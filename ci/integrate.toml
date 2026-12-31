@@ -1,0 +1,20 @@
+base_ref = "upstream/base"
+integration_branch = "lab/integration"
+
+include_prefixes = [
+  "feat/",
+  "fix/",
+]
+
+exclude = [
+  "apu2-*",
+  "cwwk-*",
+  "cyan-*",
+  "local-ci",
+  "main",
+  "master",
+  "tom",
+  "upstream/*",
+]
+
+merge_only = ["local-ci"]
