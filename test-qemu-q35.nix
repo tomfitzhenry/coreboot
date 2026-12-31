@@ -53,7 +53,11 @@ pkgs.testers.runNixOSTest {
       # Boot stock single-bank SHA-256 coreboot + unmodified upstream CrabEFI.
       virtualisation.bios = bios;
       virtualisation.qemu.package = pkgs.lib.mkForce qemuNoPflash;
-      virtualisation.qemu.options = [ "-machine q35" ];
+      virtualisation.qemu.options = [
+        "-machine q35"
+        "-cpu qemu64"
+        "-d cpu_reset"
+      ];
 
       virtualisation.tpm.enable = true;
       virtualisation.tpm.deviceModel = "tpm-tis";
