@@ -65,16 +65,16 @@ ifeq ($(CONFIG_CPU_AMD_PI_00730F01),y)
 
 subdirs-y += 00730F01
 
-AGESA_ROOT = $(call strip_quotes,$(CONFIG_AGESA_BINARY_PI_VENDORCODE_PATH))
+AGESA_ROOT = $(top)/$(call strip_quotes,$(CONFIG_AGESA_BINARY_PI_VENDORCODE_PATH))
 
-AGESA_INC = -I$(obj) -I$(src)/vendorcode/amd/include
+AGESA_INC = -I$(abspath $(obj)) -I$(top)/$(src)/vendorcode/amd/include
 
-AGESA_INC += -I$(src)/mainboard/$(MAINBOARDDIR)
+AGESA_INC += -I$(top)/$(src)/mainboard/$(MAINBOARDDIR)
 AGESA_INC += -I$(AGESA_ROOT)/binaryPI
 AGESA_INC += -I$(AGESA_ROOT)
 AGESA_INC += -I$(AGESA_ROOT)/Include
-AGESA_INC += -I$(src)/vendorcode/amd/pi
-AGESA_INC += -I$(src)/vendorcode/amd/pi/Lib
+AGESA_INC += -I$(top)/$(src)/vendorcode/amd/pi
+AGESA_INC += -I$(top)/$(src)/vendorcode/amd/pi/Lib
 
 AGESA_INC += -I$(AGESA_ROOT)/Proc
 AGESA_INC += -I$(AGESA_ROOT)/Proc/Common
@@ -84,14 +84,14 @@ AGESA_INC += -I$(AGESA_ROOT)/Proc/CPU/Feature
 AGESA_INC += -I$(AGESA_ROOT)/Proc/Fch
 AGESA_INC += -I$(AGESA_ROOT)/Proc/Fch/Common
 
-AGESA_INC += -I$(src)/northbridge/amd/pi
-AGESA_INC += -I$(src)/southbridge/amd/pi/hudson
+AGESA_INC += -I$(top)/$(src)/northbridge/amd/pi
+AGESA_INC += -I$(top)/$(src)/southbridge/amd/pi/hudson
 
-AGESA_INC += -I$(src)/arch/x86/include
-AGESA_INC += -I$(src)/include
-AGESA_INC += -I$(src)/commonlib/include
-AGESA_INC += -I$(src)/commonlib/bsd/include
-AGESA_INC += -I$(VBOOT_SOURCE)/firmware/include
+AGESA_INC += -I$(top)/$(src)/arch/x86/include
+AGESA_INC += -I$(top)/$(src)/include
+AGESA_INC += -I$(top)/$(src)/commonlib/include
+AGESA_INC += -I$(top)/$(src)/commonlib/bsd/include
+AGESA_INC += -I$(abspath $(VBOOT_SOURCE))/firmware/include
 
 AGESA_CFLAGS += -Wno-pragma-pack
 AGESA_CFLAGS += -fno-strict-aliasing -D__LIBAGESA__
@@ -104,7 +104,7 @@ export AGESA_CFLAGS  := $(AGESA_CFLAGS)
 
 CC_bootblock := $(CC_bootblock) $(AGESA_INC) $(AGESA_CFLAGS)
 CC_romstage := $(CC_romstage) $(AGESA_INC) $(AGESA_CFLAGS)
-CC_postcar:= $(CC_postcar) -I$(src)/southbridge/amd/pi/hudson -I$(AGESA_ROOT)/binaryPI
+CC_postcar:= $(CC_postcar) -I$(top)/$(src)/southbridge/amd/pi/hudson -I$(AGESA_ROOT)/binaryPI
 CC_ramstage := $(CC_ramstage) $(AGESA_INC) $(AGESA_CFLAGS)
 
 CC_x86_32 := $(CC_x86_32) $(AGESA_INC) $(AGESA_CFLAGS)
