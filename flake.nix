@@ -51,6 +51,14 @@
 
       buildCoreboot = pkgs.callPackage ./nix/build-coreboot.nix { };
       linuxbootUms = import ./nix/linuxboot-ums { inherit pkgs; };
+      mkLinuxbootIscsi =
+        {
+          sshHostKey ? null,
+          sshAuthorizedKey ? null,
+        }:
+        import ./nix/linuxboot-iscsi {
+          inherit pkgs sshHostKey sshAuthorizedKey;
+        };
       mkCrabefi =
         {
           src ? crabefi-src,
@@ -359,6 +367,49 @@
             ];
           });
 
+      qemuQ35LinuxbootIscsi = mkQemuQ35LinuxbootIscsi { };
+
+      mkQemuQ35LinuxbootIscsi =
+        {
+          sshHostKey ? null,
+          sshAuthorizedKey ? null,
+        }:
+        let
+          lb = mkLinuxbootIscsi { inherit sshHostKey sshAuthorizedKey; };
+        in
+        (buildCoreboot {
+          src = self;
+          defconfig = "emulation_qemu_x86_q35_smm_tseg";
+          pname = "coreboot-qemu-q35-vboot-linuxboot-iscsi";
+          patches = [ ];
+          config = {
+            PAYLOAD_NONE = false;
+            PAYLOAD_SEABIOS = false;
+            PXE = false;
+            BUILD_IPXE = false;
+            MEMTEST_SECONDARY_PAYLOAD = false;
+            PAYLOAD_LINUX = true;
+            PAYLOAD_FILE = "${lb.kernel}/bzImage";
+            LINUX_INITRD = "${lb.initramfs}/initramfs.cpio.xz";
+            LINUX_COMMAND_LINE = "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200";
+            COMPRESSED_PAYLOAD_NONE = true;
+            COREBOOT_ROMSIZE_KB_16384 = true;
+            FMDFILE = "${./q35-linuxboot-iscsi-vboot.fmd}";
+            VBOOT = true;
+            VBOOT_SLOTS_RW_A = true;
+            VBOOT_MOCK_SECDATA = true;
+            SMMSTORE = false;
+            DEFAULT_CONSOLE_LOGLEVEL_8 = true;
+          };
+        }).overrideAttrs
+          (old: {
+            buildInputs = (old.buildInputs or [ ]) ++ [ pkgs.openssl ];
+            makeFlags = (old.makeFlags or [ ]) ++ [
+              "UPDATED_SUBMODULES=1"
+              "FUTILITY=${pkgs.vboot_reference}/bin/futility"
+            ];
+          });
+
       release = pkgs.runCommand "coreboot-crabefi-release-${self.shortRev or self.dirtyShortRev or "unknown"}" { } ''
         mkdir -p "$out"
         install -m644 ${apu2-vboot}/coreboot.rom "$out/coreboot-pcengines-apu2-vboot.rom"
@@ -412,6 +463,7 @@
         qemu-q35-tpm2 = qemuQ35Tpm2;
         qemu-q35-vboot-tpm2 = qemuQ35VbootTpm2;
         qemu-q35-linuxboot-ums = qemuQ35LinuxbootUms;
+        qemu-q35-linuxboot-iscsi = qemuQ35LinuxbootIscsi;
         crabefi = crabefiHeadless.package;
         crabefi-tests = crabefiHeadless.tests;
         default = redrix;
@@ -437,6 +489,13 @@
           import ./test-qemu-q35-linuxboot-ums.nix {
             inherit pkgs;
             rom = qemuQ35LinuxbootUms;
+          }
+        );
+
+        qemu-q35-linuxboot-iscsi = pkgs.testers.runNixOSTest (
+          import ./test-qemu-q35-linuxboot-iscsi.nix {
+            inherit pkgs;
+            mkTargetRom = mkQemuQ35LinuxbootIscsi;
           }
         );
 
