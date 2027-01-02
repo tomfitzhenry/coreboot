@@ -105,11 +105,25 @@
         COMPRESSED_PAYLOAD_LZMA = true;
       };
 
+      bootsplashJpg =
+        pkgs.runCommand "coreboot-bootsplash.jpg"
+          {
+            nativeBuildInputs = [ pkgs.imagemagick ];
+          }
+          ''
+            magick ${./Documentation/coreboot_logo.png} \
+              -channel RGB -negate +channel \
+              -background black -flatten \
+              -resize 640x192 -gravity center -extent 640x192 \
+              -colorspace YCC -sampling-factor 4:2:0 -quality 85 \
+              "$out"
+          '';
+
       mkRedrix = lib.makeOverridable (
         {
           vpdBin ? null,
           vbtBin ? null,
-          withUi ? false,
+          withUi ? true,
           debugSerial ? true,
           extraConfig ? { },
         }:
@@ -143,6 +157,9 @@
               FSP_USE_REPO = true;
               RUN_FSP_GOP = true;
               GENERIC_LINEAR_FRAMEBUFFER = true;
+              BOOTSPLASH = true;
+              BOOTSPLASH_IMAGE = true;
+              BOOTSPLASH_FILE = "${bootsplashJpg}";
               HAVE_IFD_BIN = false;
               HAVE_ME_BIN = false;
               FMDFILE = "${./redrix-vboot.fmd}";
