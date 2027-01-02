@@ -1,0 +1,71 @@
+name: Rebase feature branches onto upstream coreboot
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Upstream tag or commit from review.coreboot.org/coreboot (empty = latest tag on main)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Build and test the rebased integration without pushing"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: upstream-rebase
+  cancel-in-progress: false
+
+jobs:
+  rebase-and-test:
+    name: rebase-and-test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: local-ci
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@v22
+
+      - name: Nix cache
+        uses: Mic92/hestia@v3
+
+      - name: Fetch origin branches and upstream coreboot
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch --tags --prune origin "+refs/heads/*:refs/remotes/origin/*"
+          git remote add upstream https://review.coreboot.org/coreboot || true
+          git fetch --tags upstream main
+
+      - name: Replay feature branches and rebuild lab/integration
+        run: |
+          TARGET_REF="${{ inputs.upstream_ref }}"
+          if [ -z "$TARGET_REF" ]; then
+            TARGET_REF="$(git describe --tags --abbrev=0 upstream/main)"
+          fi
+          nix flake check path:./ci -L
+          nix develop path:./ci#default --command \
+            ./ci/integrate.py rebase "$TARGET_REF" --push-refspecs-file /tmp/push-refspecs.txt
+
+      - name: Build redrix, run checks, and verify ROM hygiene
+        run: |
+          git checkout lab/integration
+          nix build .#redrix -L
+          nix flake check -L
+          nix develop path:./ci#default --command ./ci/verify-rom.py result
+
+      - name: Atomically push rebased branches and lab/integration
+        if: ${{ !inputs.dry_run }}
+        run: |
+          mapfile -t REFS < /tmp/push-refspecs.txt
+          git push --atomic --force-with-lease origin "${REFS[@]}"
