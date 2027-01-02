@@ -329,7 +329,8 @@ bool cse_get_s0ix_enable_state(bool fallback)
 	printk(BIOS_WARNING, "S0ix requested but ME is disabled/unavailable.\n");
 	printk(BIOS_WARNING, "Falling back to S%c.\n", CONFIG(HAVE_ACPI_RESUME) ? '3' : '4');
 
-	set_uint_option("s0ix_enable", 0);
+	if (!cse_is_me_state_requested_enabled())
+		set_uint_option("s0ix_enable", 0);
 
 	return false;
 }
